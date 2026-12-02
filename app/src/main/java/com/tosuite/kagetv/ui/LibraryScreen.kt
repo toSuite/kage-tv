@@ -208,7 +208,7 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 itemsIndexed(vm.libraryItems, key = { _, it -> it.id }) { idx, item ->
                     if (idx >= vm.libraryItems.size - 12) {

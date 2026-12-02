@@ -352,7 +352,8 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                 }
                                 LazyRow(
                                     state = epRowState,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     items(vm.detailEpisodes, key = { it.id }) { ep ->
                                         EpisodeCard(
@@ -378,7 +379,10 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(I18n.t("sec_similar"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
                             items(vm.detailSimilar, key = { it.id }) { sim ->
                                 PosterCard(
                                     item = sim,

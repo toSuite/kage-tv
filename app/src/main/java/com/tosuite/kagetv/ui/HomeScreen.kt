@@ -112,7 +112,10 @@ fun HomeScreen(vm: KageViewModel) {
                             fontSize = 14.sp
                         )
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
                             items(vm.resumeItems, key = { it.id }) { item ->
                                 PosterCard(
                                     item = item,
@@ -143,7 +146,10 @@ fun HomeScreen(vm: KageViewModel) {
                             fontSize = 14.sp
                         )
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
                             items(vm.libraries, key = { it.id }) { lib ->
                                 var focused by remember { mutableStateOf(false) }
                                 val shape = RoundedCornerShape(12.dp)

@@ -89,7 +89,7 @@ fun SearchScreen(vm: KageViewModel) {
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 items(vm.searchResults, key = { it.id }) { item ->
                     PosterCard(
@@ -135,7 +135,7 @@ fun FavoritesScreen(vm: KageViewModel) {
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 items(vm.favoriteItems, key = { it.id }) { item ->
                     PosterCard(
