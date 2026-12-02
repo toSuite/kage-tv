@@ -133,6 +133,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var homeUiState by mutableStateOf(HomeUiState())
 
     // Library state
+    private var libraryFilterJob: Job? = null
+    private var libraryLoadJob: Job? = null
     var libraryItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var libraryTotal by mutableStateOf(0)
     var libraryFilter by mutableStateOf(LibraryFilter())
@@ -327,6 +329,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     fun switchServer(srv: ServerConfig) {
         switchServerJob?.cancel()
         loadHomeJob?.cancel()
+        libraryFilterJob?.cancel()
+        libraryLoadJob?.cancel()
         pendingServerIdx = null
         val srvKey = srv.displayName()
         val nextCfg = cfg.copy(activeServer = srvKey)
@@ -539,6 +543,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openLibrary(lib: EmbyItem) {
+        libraryFilterJob?.cancel()
+        libraryLoadJob?.cancel()
         val srvKey = cfg.currentServer()?.displayName().orEmpty()
         libraryFilter = cfg.getLibraryFilter(srvKey, lib.id)
         libraryItems = emptyList()
@@ -556,13 +562,18 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateLibraryFilter(lib: EmbyItem, transform: (LibraryFilter) -> LibraryFilter) {
         val next = transform(libraryFilter)
+        if (next == libraryFilter) return
         libraryFilter = next
         libraryScrollIndex = 0
         libraryScrollOffset = 0
-        val srvKey = cfg.currentServer()?.displayName().orEmpty()
-        cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
-        store.save(cfg)
-        loadLibraryPage(lib, reset = true, force = false)
+        libraryFilterJob?.cancel()
+        libraryFilterJob = viewModelScope.launch {
+            delay(400L)
+            val srvKey = cfg.currentServer()?.displayName().orEmpty()
+            cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
+            store.save(cfg)
+            loadLibraryPage(lib, reset = true, force = false)
+        }
     }
 
     fun cycleSort(lib: EmbyItem) = updateLibraryFilter(lib) {
@@ -597,21 +608,31 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     fun loadLibraryPage(lib: EmbyItem, reset: Boolean, force: Boolean) {
         val c = client ?: return
         if (!reset && (loadingMore || libraryItems.size >= libraryTotal)) return
-        viewModelScope.launch {
+        if (reset) {
+            libraryLoadJob?.cancel()
+            loadingMore = false
+        }
+        val reqFilter = libraryFilter
+        libraryLoadJob = viewModelScope.launch {
             if (force) c.clearCache("libpage")
             if (reset) loading = true else loadingMore = true
             errorMsg = ""
             runCatching {
                 val start = if (reset) 0 else libraryItems.size
-                val res = c.getLibraryItems(lib.id, libraryFilter, start, 50)
+                val res = c.getLibraryItems(lib.id, reqFilter, start, 50)
+                if (client !== c || libraryFilter != reqFilter) return@launch
                 libraryTotal = res.totalRecordCount
                 libraryItems = if (reset) res.items else libraryItems + res.items
                 if (reset) focusedItem = libraryItems.firstOrNull()
             }.onFailure { e ->
-                errorMsg = e.message ?: "Failed to load library"
+                if (client === c && libraryFilter == reqFilter) {
+                    errorMsg = e.message ?: "Failed to load library"
+                }
             }
-            loading = false
-            loadingMore = false
+            if (client === c && libraryFilter == reqFilter) {
+                loading = false
+                loadingMore = false
+            }
         }
     }
 
