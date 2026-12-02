@@ -21,12 +21,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -66,7 +68,7 @@ fun LocalMediaCollectionView(
     var yearIdx by remember(stateKey) { mutableIntStateOf(initialState.yearIdx) }
     var selectedGenre by remember(stateKey) { mutableStateOf(initialState.selectedGenre) }
     var listView by remember(stateKey) { mutableStateOf(initialState.listView) }
-    var focusedWorkId by remember(stateKey) { mutableStateOf(initialState.focusedItemId) }
+    val focusedWorkIdState = remember(stateKey) { mutableStateOf(initialState.focusedItemId) }
 
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = initialState.scrollIndex,
@@ -79,10 +81,9 @@ fun LocalMediaCollectionView(
     val scope = rememberCoroutineScope()
     val filterFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
-    val navFocusRequester = remember { FocusRequester() }
+    val itemRequesters = remember(stateKey, listView) { HashMap<Int, FocusRequester>() }
     var focusRestored by remember(stateKey, listView) { mutableStateOf(false) }
     var bodyHasFocus by remember { mutableStateOf(false) }
-    var pendingNavIndex by remember(stateKey, listView) { mutableStateOf<Int?>(null) }
 
     BackHandler(enabled = bodyHasFocus) {
         scope.launch { filterFocusRequester.requestFocusSafely() }
@@ -91,7 +92,7 @@ fun LocalMediaCollectionView(
     fun persist(
         scrollIdx: Int = if (listView) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex,
         scrollOff: Int = if (listView) listState.firstVisibleItemScrollOffset else gridState.firstVisibleItemScrollOffset,
-        focusId: String? = focusedWorkId
+        focusId: String? = Snapshot.withoutReadObservation { focusedWorkIdState.value }
     ) {
         onPersistState(
             LocalCollectionUiState(
@@ -116,9 +117,11 @@ fun LocalMediaCollectionView(
         filterAndSortWorks(items, sortIdx, sortDesc, yearPreset, selectedGenre)
     }
 
-    val targetFocusId = filteredItems.firstOrNull { it.id == focusedWorkId }?.id
+    val initialRestoreId = remember(stateKey, listView) {
+        Snapshot.withoutReadObservation { focusedWorkIdState.value }
+    }
+    val targetFocusId = filteredItems.firstOrNull { it.id == initialRestoreId }?.id
         ?: filteredItems.firstOrNull()?.id
-    val preview = filteredItems.firstOrNull { it.id == focusedWorkId } ?: filteredItems.firstOrNull()
     val orderArrow = if (sortDesc) "↓" else "↑"
 
     LaunchedEffect(targetFocusId, filteredItems.size, loading, listView) {
@@ -128,15 +131,6 @@ fun LocalMediaCollectionView(
                 focusRestored = true
             }
         }
-    }
-
-    LaunchedEffect(pendingNavIndex) {
-        val target = pendingNavIndex ?: return@LaunchedEffect
-        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
-            gridState.scrollToItem(target)
-        }
-        navFocusRequester.requestFocusSafely()
-        pendingNavIndex = null
     }
 
     Column(
@@ -217,8 +211,12 @@ fun LocalMediaCollectionView(
 
         Spacer(Modifier.height(10.dp))
 
-        // Quiet 2-line focused preview bar
-        FocusedItemPreviewBar(item = preview, loading = loading)
+        // Quiet 2-line focused preview bar (isolated recomposition scope)
+        CollectionPreviewHeader(
+            filteredItems = filteredItems,
+            focusedWorkIdState = focusedWorkIdState,
+            loading = loading
+        )
 
         Spacer(Modifier.height(12.dp))
 
@@ -240,9 +238,9 @@ fun LocalMediaCollectionView(
                 items(filteredItems, key = { it.id }) { item ->
                     CompactItemRow(
                         item = item,
-                        onFocused = { focusedWorkId = item.id },
+                        onFocused = { focusedWorkIdState.value = item.id },
                         onClick = {
-                            focusedWorkId = item.id
+                            focusedWorkIdState.value = item.id
                             persist(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, item.id)
                             onItemClick(item)
                         },
@@ -262,24 +260,38 @@ fun LocalMediaCollectionView(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 itemsIndexed(filteredItems, key = { _, it -> it.id }) { idx, item ->
-                    val focusMod = when {
-                        idx == pendingNavIndex -> Modifier.focusRequester(navFocusRequester)
-                        item.id == targetFocusId -> Modifier.focusRequester(restoreFocusRequester)
-                        else -> Modifier
+                    val cellRequester = remember(idx, itemRequesters) {
+                        itemRequesters.getOrPut(idx) { FocusRequester() }
+                    }
+                    val focusMod = if (item.id == targetFocusId) {
+                        Modifier.focusRequester(restoreFocusRequester).focusRequester(cellRequester)
+                    } else {
+                        Modifier.focusRequester(cellRequester)
                     }
                     val itemMod = focusMod.gridDpadNavigation(
                         index = idx,
                         totalCount = filteredItems.size,
                         columns = 6,
-                        onNavigateToIndex = { nextIdx -> pendingNavIndex = nextIdx },
+                        onNavigateToIndex = { nextIdx ->
+                            val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == nextIdx }
+                            val targetReq = itemRequesters[nextIdx]
+                            if (!(isVisible && targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess)) {
+                                scope.launch {
+                                    if (gridState.layoutInfo.visibleItemsInfo.none { it.index == nextIdx }) {
+                                        gridState.scrollToItem(nextIdx)
+                                    }
+                                    itemRequesters.getOrPut(nextIdx) { FocusRequester() }.requestFocusSafely()
+                                }
+                            }
+                        },
                         onNavigateUpToFilter = { scope.launch { filterFocusRequester.requestFocusSafely() } }
                     )
                     PosterCard(
                         item = item,
                         posterUrl = posterUrl(item),
-                        onFocused = { focusedWorkId = item.id },
+                        onFocused = { focusedWorkIdState.value = item.id },
                         onClick = {
-                            focusedWorkId = item.id
+                            focusedWorkIdState.value = item.id
                             persist(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, item.id)
                             onItemClick(item)
                         },
@@ -289,4 +301,17 @@ fun LocalMediaCollectionView(
             }
         }
     }
+}
+
+@Composable
+private fun CollectionPreviewHeader(
+    filteredItems: List<EmbyItem>,
+    focusedWorkIdState: State<String?>,
+    loading: Boolean
+) {
+    val focusedId = focusedWorkIdState.value
+    val preview = remember(filteredItems, focusedId) {
+        filteredItems.firstOrNull { it.id == focusedId } ?: filteredItems.firstOrNull()
+    }
+    FocusedItemPreviewBar(item = preview, loading = loading)
 }

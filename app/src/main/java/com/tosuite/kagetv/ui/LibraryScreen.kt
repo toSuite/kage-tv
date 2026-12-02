@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -61,12 +62,14 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     val scope = rememberCoroutineScope()
     val filterFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
-    val navFocusRequester = remember { FocusRequester() }
+    val itemRequesters = remember(library.id, filter.listView) { HashMap<Int, FocusRequester>() }
     var focusRestored by remember(library.id, filter.listView) { mutableStateOf(false) }
     var bodyHasFocus by remember { mutableStateOf(false) }
-    var pendingNavIndex by remember(library.id, filter.listView) { mutableStateOf<Int?>(null) }
 
-    val targetFocusId = vm.libraryItems.firstOrNull { it.id == vm.focusedItem?.id }?.id
+    val initialRestoreId = remember(library.id, filter.listView) {
+        Snapshot.withoutReadObservation { vm.focusedItem?.id }
+    }
+    val targetFocusId = vm.libraryItems.firstOrNull { it.id == initialRestoreId }?.id
         ?: vm.libraryItems.firstOrNull()?.id
 
     BackHandler(enabled = bodyHasFocus) {
@@ -80,15 +83,6 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                 focusRestored = true
             }
         }
-    }
-
-    LaunchedEffect(pendingNavIndex) {
-        val target = pendingNavIndex ?: return@LaunchedEffect
-        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
-            gridState.scrollToItem(target)
-        }
-        navFocusRequester.requestFocusSafely()
-        pendingNavIndex = null
     }
 
     val sortLabel = I18n.t(LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }.labelKey)
@@ -153,8 +147,8 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
 
         Spacer(Modifier.height(10.dp))
 
-        // Quiet 2-line focused preview bar (zero heavy backdrop loading)
-        FocusedItemPreviewBar(item = vm.focusedItem, loading = vm.loading)
+        // Quiet 2-line focused preview bar (isolated recomposition scope)
+        LibraryPreviewHeader(vm = vm)
 
         Spacer(Modifier.height(12.dp))
 
@@ -206,16 +200,30 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     if (idx >= vm.libraryItems.size - 12) {
                         vm.loadLibraryPage(library, reset = false, force = false)
                     }
-                    val focusMod = when {
-                        idx == pendingNavIndex -> Modifier.focusRequester(navFocusRequester)
-                        item.id == targetFocusId -> Modifier.focusRequester(restoreFocusRequester)
-                        else -> Modifier
+                    val cellRequester = remember(idx, itemRequesters) {
+                        itemRequesters.getOrPut(idx) { FocusRequester() }
+                    }
+                    val focusMod = if (item.id == targetFocusId) {
+                        Modifier.focusRequester(restoreFocusRequester).focusRequester(cellRequester)
+                    } else {
+                        Modifier.focusRequester(cellRequester)
                     }
                     val itemMod = focusMod.gridDpadNavigation(
                         index = idx,
                         totalCount = vm.libraryItems.size,
                         columns = 6,
-                        onNavigateToIndex = { nextIdx -> pendingNavIndex = nextIdx },
+                        onNavigateToIndex = { nextIdx ->
+                            val isVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == nextIdx }
+                            val targetReq = itemRequesters[nextIdx]
+                            if (!(isVisible && targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess)) {
+                                scope.launch {
+                                    if (gridState.layoutInfo.visibleItemsInfo.none { it.index == nextIdx }) {
+                                        gridState.scrollToItem(nextIdx)
+                                    }
+                                    itemRequesters.getOrPut(nextIdx) { FocusRequester() }.requestFocusSafely()
+                                }
+                            }
+                        },
                         onNavigateUpToFilter = { scope.launch { filterFocusRequester.requestFocusSafely() } }
                     )
                     PosterCard(
@@ -234,4 +242,9 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
             }
         }
     }
+}
+
+@Composable
+private fun LibraryPreviewHeader(vm: KageViewModel) {
+    FocusedItemPreviewBar(item = vm.focusedItem, loading = vm.loading)
 }

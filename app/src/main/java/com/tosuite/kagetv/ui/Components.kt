@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -193,12 +194,36 @@ fun PosterCard(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = remember { RoundedCornerShape(10.dp) }
     val baseMod = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+
+    val rating = remember(item.id, item.communityRating) { item.ratingText() }
+    val topLeftBadge = remember(item.id, item.userData.isFavorite, item.recursiveItemCount) {
+        buildList {
+            if (item.userData.isFavorite) add("♥")
+            if (item.type == "Series" && item.recursiveItemCount > 0) {
+                add(I18n.tf("ep_count", item.recursiveItemCount))
+            }
+        }.joinToString(" ")
+    }
+    val progress = remember(item.id, item.userData.playbackPositionTicks, item.userData.playedPercentage, item.runTimeTicks) {
+        item.progressFraction()
+    }
+    val titleText = remember(item.id, item.name, item.seriesName, item.parentIndexNumber, item.indexNumber) {
+        item.shortTitle()
+    }
+    val yearText = remember(item.id, item.productionYear, item.premiereDate) {
+        val y = item.year()
+        if (y > 0) y.toString() else ""
+    }
 
     Column(
         modifier = baseMod
-            .scale(if (focused) 1.04f else 1f)
+            .graphicsLayer {
+                val s = if (focused) 1.04f else 1f
+                scaleX = s
+                scaleY = s
+            }
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -225,7 +250,6 @@ fun PosterCard(
             )
 
             // Rating badge (top-right)
-            val rating = item.ratingText()
             if (rating.isNotBlank()) {
                 Box(
                     modifier = Modifier
@@ -245,12 +269,6 @@ fun PosterCard(
             }
 
             // Top-left badge: Favorite heart and/or Series episode count
-            val topLeftBadge = buildList {
-                if (item.userData.isFavorite) add("♥")
-                if (item.type == "Series" && item.recursiveItemCount > 0) {
-                    add(I18n.tf("ep_count", item.recursiveItemCount))
-                }
-            }.joinToString(" ")
             if (topLeftBadge.isNotBlank()) {
                 Box(
                     modifier = Modifier
@@ -270,7 +288,6 @@ fun PosterCard(
             }
 
             // Progress bar (bottom)
-            val progress = item.progressFraction()
             if (progress > 0.01f) {
                 Box(
                     modifier = Modifier
@@ -295,7 +312,8 @@ fun PosterCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val titleMod = if (focused) {
+            val useMarquee = focused && titleText.length > 9
+            val titleMod = if (useMarquee) {
                 Modifier
                     .weight(1f)
                     .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 400)
@@ -303,18 +321,17 @@ fun PosterCard(
                 Modifier.weight(1f)
             }
             Text(
-                text = item.shortTitle(),
+                text = titleText,
                 color = if (focused) KageColors.Focus else KageColors.Text,
                 fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+                overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
                 modifier = titleMod
             )
-            val y = item.year()
-            if (y > 0) {
+            if (yearText.isNotEmpty()) {
                 Text(
-                    text = y.toString(),
+                    text = yearText,
                     color = KageColors.TextDim,
                     fontSize = 11.sp,
                     maxLines = 1
