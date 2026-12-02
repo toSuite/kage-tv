@@ -97,7 +97,9 @@ object I18n {
         "player_hint" to "←/→ 快退快进15s  •  OK 暂停/菜单  •  ↑/↓ 显示隐藏状态栏  •  Back 返回",
         "hud_buffering" to "缓冲中",
         "hud_buffered" to "已缓冲 +%ds",
-        "ep_count" to "%d集"
+        "ep_count" to "%d集",
+        "btn_pause" to "⏸ 暂停",
+        "btn_play_short" to "▶ 播放"
     )
 
     private val en = mapOf(
@@ -171,6 +173,8 @@ object I18n {
         "player_hint" to "←/→ Seek ±15s  •  OK Pause/HUD  •  ↑/↓ Toggle HUD  •  Back Return",
         "hud_buffering" to "Buffering",
         "hud_buffered" to "Buffered +%ds",
-        "ep_count" to "%d eps"
+        "ep_count" to "%d eps",
+        "btn_pause" to "⏸ Pause",
+        "btn_play_short" to "▶ Play"
     )
 }

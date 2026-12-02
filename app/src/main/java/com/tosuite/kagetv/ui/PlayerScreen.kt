@@ -4,6 +4,7 @@ import android.net.TrafficStats
 import android.net.Uri
 import android.os.Process
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -58,8 +61,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.PlaybackStatePayload
-import com.tosuite.kagetv.data.TICKS_PER_SECOND
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -69,9 +73,31 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     val context = LocalContext.current
     val client = vm.client ?: return
     val scope = rememberCoroutineScope()
-    val focusRequester = remember { FocusRequester() }
+    val playerFocusRequester = remember { FocusRequester() }
+    val hudFocusRequester = remember { FocusRequester() }
+
+    val allSources = args.allSources.ifEmpty { listOf(args.source) }
+
+    // Currently committed (playing) indices
+    var activeSourceIdx by remember(args.item.id) { mutableIntStateOf(args.sourceIdx.coerceIn(0, allSources.lastIndex)) }
+    var activeAudioIdx by remember(args.item.id) { mutableIntStateOf(args.audioIdx) }
+    var activeSubIdx by remember(args.item.id) { mutableIntStateOf(args.subIdx) }
+
+    // Pending (debounced) indices shown in HUD while user cycles rapidly
+    var pendingSourceIdx by remember(args.item.id) { mutableIntStateOf(activeSourceIdx) }
+    var pendingAudioIdx by remember(args.item.id) { mutableIntStateOf(activeAudioIdx) }
+    var pendingSubIdx by remember(args.item.id) { mutableIntStateOf(activeSubIdx) }
+    var switchJob by remember { mutableStateOf<Job?>(null) }
+    var isSwitchPending by remember { mutableStateOf(false) }
+
+    // Target ordinals to apply once ExoPlayer tracks become ready after a stream load
+    var desiredEmbeddedAudioOrdinal by remember(args.item.id) { mutableIntStateOf(args.embeddedAudioOrdinal) }
+    var desiredEmbeddedSubOrdinal by remember(args.item.id) { mutableIntStateOf(args.embeddedSubOrdinal) }
+    var desiredExternalSubUrl by remember(args.item.id) { mutableStateOf(args.externalSubUrl) }
+    var appliedTrackOverrides by remember(args.item.id) { mutableStateOf(false) }
 
     var showHud by remember { mutableStateOf(true) }
+    var hudRowHasFocus by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf("") }
@@ -79,11 +105,32 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf((args.item.runTimeTicks / 10_000L).coerceAtLeast(1L)) }
     var speedBytesPerSec by remember { mutableLongStateOf(0L) }
+    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // 5-second Up Next state
     var nextUpItem by remember { mutableStateOf<EmbyItem?>(null) }
-    var nextUpCountdown by remember { mutableStateOf(5) }
+    var nextUpCountdown by remember { mutableIntStateOf(5) }
     var completedHandled by remember { mutableStateOf(false) }
+
+    fun buildMediaItem(streamUrl: String, extSubUrl: String?): MediaItem {
+        val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+        if (!extSubUrl.isNullOrBlank()) {
+            val mime = when {
+                extSubUrl.contains(".ass", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                extSubUrl.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            mediaBuilder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(extSubUrl))
+                        .setMimeType(mime)
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                )
+            )
+        }
+        return mediaBuilder.build()
+    }
 
     val exoPlayer = remember(args.streamUrl) {
         val dataSourceFactory = OkHttpDataSource.Factory(client.httpClient)
@@ -96,23 +143,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
-                val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(args.streamUrl))
-                if (!args.externalSubUrl.isNullOrBlank()) {
-                    val mime = when {
-                        args.externalSubUrl.contains(".ass", ignoreCase = true) -> MimeTypes.TEXT_SSA
-                        args.externalSubUrl.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-                        else -> MimeTypes.APPLICATION_SUBRIP
-                    }
-                    mediaBuilder.setSubtitleConfigurations(
-                        listOf(
-                            MediaItem.SubtitleConfiguration.Builder(Uri.parse(args.externalSubUrl))
-                                .setMimeType(mime)
-                                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                                .build()
-                        )
-                    )
-                }
-                setMediaItem(mediaBuilder.build())
+                setMediaItem(buildMediaItem(args.streamUrl, args.externalSubUrl))
                 if (args.embeddedSubOrdinal == -2) {
                     trackSelectionParameters = trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -127,49 +158,150 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             }
     }
 
-    fun buildPayload(): PlaybackStatePayload = PlaybackStatePayload(
-        itemId = args.item.id,
-        mediaSourceId = args.source.id,
-        playSessionId = args.playSessionId,
-        positionTicks = (exoPlayer.currentPosition.coerceAtLeast(0L)) * 10_000L,
-        isPaused = !exoPlayer.isPlaying
-    )
+    fun applyInPlaceTrackOverrides(tracks: Tracks, audioOrdinal: Int, subOrdinal: Int, hasExtSub: Boolean) {
+        val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+        if (audioOrdinal in audioGroups.indices) {
+            builder.setOverrideForType(TrackSelectionOverride(audioGroups[audioOrdinal].mediaTrackGroup, 0))
+        }
+        when {
+            subOrdinal == -2 -> {
+                builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            }
+            !hasExtSub && subOrdinal in textGroups.indices -> {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                builder.setOverrideForType(TrackSelectionOverride(textGroups[subOrdinal].mediaTrackGroup, 0))
+            }
+            hasExtSub -> {
+                builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            }
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
 
-    // Listen for natural playback end, buffering state, and initial track overrides
+    fun scheduleCommitSwitch(targetSrcIdx: Int, targetAudioIdx: Int, targetSubIdx: Int) {
+        lastInteractionMs = System.currentTimeMillis()
+        showHud = true
+        switchJob?.cancel()
+
+        // If user cycled back to the currently playing selection, cancel pending switch cleanly
+        if (targetSrcIdx == activeSourceIdx && targetAudioIdx == activeAudioIdx && targetSubIdx == activeSubIdx) {
+            isSwitchPending = false
+            return
+        }
+
+        isSwitchPending = true
+        switchJob = scope.launch {
+            delay(700L) // Debounce rapid clicks until user lands on desired track/source
+            isSwitchPending = false
+
+            val newSrc: MediaSource = allSources.getOrElse(targetSrcIdx) { allSources.first() }
+            val audios = newSrc.audioStreams()
+            val subs = newSrc.subtitleStreams()
+
+            val chosenAudio = audios.getOrNull(targetAudioIdx)
+            val newAudioOrd = if (chosenAudio != null && !chosenAudio.isExternal) {
+                audios.filter { !it.isExternal }.indexOfFirst { it.index == chosenAudio.index }
+            } else -1
+
+            val chosenSub = if (targetSubIdx in subs.indices) subs[targetSubIdx] else null
+            val subOff = subs.isNotEmpty() && targetSubIdx >= subs.size
+            val newExtSubUrl = chosenSub?.let { client.buildExternalSubtitleUrl(it) }
+            val newSubOrd = when {
+                subOff -> -2
+                chosenSub != null && !chosenSub.isExternal ->
+                    subs.filter { !it.isExternal }.indexOfFirst { it.index == chosenSub.index }
+                else -> -1
+            }
+
+            val needStreamReload = (targetSrcIdx != activeSourceIdx) || (newExtSubUrl != desiredExternalSubUrl)
+
+            activeSourceIdx = targetSrcIdx
+            activeAudioIdx = targetAudioIdx
+            activeSubIdx = targetSubIdx
+            desiredEmbeddedAudioOrdinal = newAudioOrd
+            desiredEmbeddedSubOrdinal = newSubOrd
+            desiredExternalSubUrl = newExtSubUrl
+
+            // Keep DetailScreen state in sync
+            vm.detailSourceIdx = targetSrcIdx
+            vm.detailAudioIdx = targetAudioIdx
+            vm.detailSubIdx = targetSubIdx
+
+            if (needStreamReload) {
+                val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = exoPlayer.playWhenReady
+                val newUrl = client.buildStreamUrl(args.item.id, newSrc, args.playSessionId)
+                appliedTrackOverrides = false
+                playerError = ""
+                isBuffering = true
+                exoPlayer.setMediaItem(buildMediaItem(newUrl, newExtSubUrl))
+                if (newSubOrd == -2) {
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                }
+                if (resumeMs > 0L) exoPlayer.seekTo(resumeMs)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = wasPlaying
+            } else {
+                // Zero-reload in-place track switch for embedded audio/subtitles
+                applyInPlaceTrackOverrides(exoPlayer.currentTracks, newAudioOrd, newSubOrd, !newExtSubUrl.isNullOrBlank())
+            }
+        }
+    }
+
+    fun buildPayload(): PlaybackStatePayload {
+        val curSrc = allSources.getOrElse(activeSourceIdx) { args.source }
+        return PlaybackStatePayload(
+            itemId = args.item.id,
+            mediaSourceId = curSrc.id,
+            playSessionId = args.playSessionId,
+            positionTicks = (exoPlayer.currentPosition.coerceAtLeast(0L)) * 10_000L,
+            isPaused = !exoPlayer.isPlaying
+        )
+    }
+
+    // Two-stage Back: hide HUD first if visible; exit playback when HUD is hidden
+    BackHandler {
+        when {
+            nextUpItem != null -> {
+                nextUpItem = null
+                vm.onPlaybackExited()
+            }
+            showHud && !isBuffering && playerError.isBlank() -> {
+                showHud = false
+                hudRowHasFocus = false
+                runCatching { playerFocusRequester.requestFocus() }
+            }
+            else -> vm.onPlaybackExited()
+        }
+    }
+
+    // Listen for playback events and initial track overrides
     DisposableEffect(exoPlayer) {
-        var appliedTrackOverrides = false
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 if (appliedTrackOverrides) return
-                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                if (audioGroups.isEmpty() && textGroups.isEmpty()) return
-
-                val builder = exoPlayer.trackSelectionParameters.buildUpon()
-                var changed = false
-                if (args.embeddedAudioOrdinal in audioGroups.indices) {
-                    builder.setOverrideForType(
-                        TrackSelectionOverride(audioGroups[args.embeddedAudioOrdinal].mediaTrackGroup, 0)
-                    )
-                    changed = true
-                }
-                if (args.embeddedSubOrdinal in textGroups.indices && args.externalSubUrl.isNullOrBlank()) {
-                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    builder.setOverrideForType(
-                        TrackSelectionOverride(textGroups[args.embeddedSubOrdinal].mediaTrackGroup, 0)
-                    )
-                    changed = true
-                }
+                val hasAny = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }
+                if (!hasAny) return
                 appliedTrackOverrides = true
-                if (changed) {
-                    exoPlayer.trackSelectionParameters = builder.build()
-                }
+                applyInPlaceTrackOverrides(
+                    tracks,
+                    desiredEmbeddedAudioOrdinal,
+                    desiredEmbeddedSubOrdinal,
+                    !desiredExternalSubUrl.isNullOrBlank()
+                )
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (isBuffering) {
                     showHud = true
+                    lastInteractionMs = System.currentTimeMillis()
                 }
                 if (playbackState == Player.STATE_ENDED && !completedHandled) {
                     completedHandled = true
@@ -203,6 +335,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         scope.launch { client.reportPlaying(buildPayload()) }
 
         onDispose {
+            switchJob?.cancel()
             val finalPayload = buildPayload()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -210,10 +343,9 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         }
     }
 
-    // 1s UI progress/buffer/speed poll + 10s Emby heartbeat
+    // 1s UI progress/buffer/speed poll + 10s Emby heartbeat + HUD auto-hide
     LaunchedEffect(exoPlayer) {
         var sec = 0
-        var hudIdleSec = 0
         val uid = Process.myUid()
         var lastRxBytes = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
         val hbSec = vm.cfg.heartbeatSec.coerceAtLeast(5)
@@ -230,14 +362,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             if (sec % hbSec == 0) {
                 client.reportProgress(buildPayload())
             }
-            if (showHud && !isPaused && !isBuffering) {
-                hudIdleSec++
-                if (hudIdleSec >= 4) {
-                    showHud = false
-                    hudIdleSec = 0
-                }
-            } else {
-                hudIdleSec = 0
+            val idleMs = System.currentTimeMillis() - lastInteractionMs
+            if (showHud && !isPaused && !isBuffering && !isSwitchPending && playerError.isBlank() && idleMs >= 5000L) {
+                showHud = false
+                hudRowHasFocus = false
+                runCatching { playerFocusRequester.requestFocus() }
             }
         }
     }
@@ -254,41 +383,59 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        runCatching { playerFocusRequester.requestFocus() }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(focusRequester)
+            .focusRequester(playerFocusRequester)
             .focusable()
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (nextUpItem != null) return@onKeyEvent false
+                if (hudRowHasFocus) {
+                    if (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
+                        showHud = false
+                        hudRowHasFocus = false
+                        runCatching { playerFocusRequester.requestFocus() }
+                        return@onKeyEvent true
+                    }
+                    lastInteractionMs = System.currentTimeMillis()
+                    return@onKeyEvent false
+                }
                 when (ev.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
                     AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                         showHud = true
+                        lastInteractionMs = System.currentTimeMillis()
                         true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
                     AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                         exoPlayer.seekTo((exoPlayer.currentPosition + 15_000L).coerceAtMost(durMs))
                         showHud = true
+                        lastInteractionMs = System.currentTimeMillis()
                         true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT,
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
                         exoPlayer.seekTo((exoPlayer.currentPosition - 15_000L).coerceAtLeast(0L))
                         showHud = true
+                        lastInteractionMs = System.currentTimeMillis()
                         true
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_UP,
-                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                        showHud = !showHud
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        showHud = true
+                        lastInteractionMs = System.currentTimeMillis()
+                        scope.launch {
+                            delay(40L)
+                            runCatching { hudFocusRequester.requestFocus() }
+                        }
                         true
                     }
                     else -> false
@@ -306,7 +453,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Unified HUD overlay layer (top-right buffer badge + bottom control bar toggle together)
+        // Unified HUD overlay layer (top-right buffer badge + bottom control bar & track switchers)
         if (showHud && nextUpItem == null) {
             val aheadSec = ((bufferedPosMs - posMs) / 1000L).coerceAtLeast(0L)
             val speedText = formatSpeed(speedBytesPerSec)
@@ -342,8 +489,9 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0xBB1A1B26))
-                    .padding(horizontal = 36.dp, vertical = 18.dp)
+                    .background(Color(0xCC1A1B26))
+                    .padding(horizontal = 36.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -353,7 +501,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     Text(
                         text = (if (isPaused) "⏸ " else "▶ ") + args.item.displayTitle(),
                         color = KageColors.Text,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -362,7 +510,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                         fontSize = 15.sp
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+
                 val totalDur = durMs.coerceAtLeast(1L).toFloat()
                 val frac = (posMs.toFloat() / totalDur).coerceIn(0f, 1f)
                 val bufFrac = (bufferedPosMs.toFloat() / totalDur).coerceIn(frac, 1f)
@@ -386,7 +534,93 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                             .background(KageColors.Focus)
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+
+                // In-player debounced control bar: Pause/Play + Source + Audio + Subtitle
+                val shownSrc = allSources.getOrElse(pendingSourceIdx) { allSources.first() }
+                val shownAudios = shownSrc.audioStreams()
+                val shownSubs = shownSrc.subtitleStreams()
+                val pendingSuffix = if (isSwitchPending) " …" else ""
+
+                val audioChipText = if (shownAudios.isEmpty()) {
+                    "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
+                } else {
+                    val idx = pendingAudioIdx.coerceIn(0, shownAudios.lastIndex)
+                    "${I18n.t("lbl_audio")} ${idx + 1}/${shownAudios.size}: ${shownAudios[idx].label(I18n.t("tag_external"))}$pendingSuffix"
+                }
+
+                val subChipText = when {
+                    shownSubs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
+                    pendingSubIdx in shownSubs.indices ->
+                        "${I18n.t("lbl_subtitle")} ${pendingSubIdx + 1}/${shownSubs.size}: ${shownSubs[pendingSubIdx].label(I18n.t("tag_external"))}$pendingSuffix"
+                    else -> "${I18n.t("lbl_subtitle")} 0/${shownSubs.size}: ${I18n.t("sub_off")}$pendingSuffix"
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged {
+                            hudRowHasFocus = it.hasFocus
+                            if (it.hasFocus) lastInteractionMs = System.currentTimeMillis()
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvChip(
+                        label = if (isPaused) I18n.t("btn_play_short") else I18n.t("btn_pause"),
+                        onClick = {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            lastInteractionMs = System.currentTimeMillis()
+                        },
+                        modifier = Modifier.focusRequester(hudFocusRequester)
+                    )
+
+                    if (allSources.size > 1) {
+                        TvChip(
+                            label = "${I18n.t("lbl_source")} ${pendingSourceIdx + 1}/${allSources.size}: ${shownSrc.displayLabel()}$pendingSuffix",
+                            marquee = true,
+                            onClick = {
+                                val nextSrcIdx = (pendingSourceIdx + 1) % allSources.size
+                                val nextSrc = allSources[nextSrcIdx]
+                                val nextAudios = nextSrc.audioStreams()
+                                val nextSubs = nextSrc.subtitleStreams()
+                                val nextAudioIdx = nextAudios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+                                val nextSubIdx = if (nextSubs.isEmpty()) 0 else nextSubs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+                                pendingSourceIdx = nextSrcIdx
+                                pendingAudioIdx = nextAudioIdx
+                                pendingSubIdx = nextSubIdx
+                                scheduleCommitSwitch(nextSrcIdx, nextAudioIdx, nextSubIdx)
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+
+                    TvChip(
+                        label = audioChipText,
+                        marquee = true,
+                        onClick = {
+                            if (shownAudios.isNotEmpty()) {
+                                val nextAudioIdx = (pendingAudioIdx + 1) % shownAudios.size
+                                pendingAudioIdx = nextAudioIdx
+                                scheduleCommitSwitch(pendingSourceIdx, nextAudioIdx, pendingSubIdx)
+                            }
+                        },
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    TvChip(
+                        label = subChipText,
+                        marquee = true,
+                        onClick = {
+                            if (shownSubs.isNotEmpty()) {
+                                val nextSubIdx = (pendingSubIdx + 1) % (shownSubs.size + 1)
+                                pendingSubIdx = nextSubIdx
+                                scheduleCommitSwitch(pendingSourceIdx, pendingAudioIdx, nextSubIdx)
+                            }
+                        },
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
                 if (playerError.isNotBlank()) {
                     Text("✗ $playerError", color = KageColors.Error, fontSize = 13.sp)
                 } else {

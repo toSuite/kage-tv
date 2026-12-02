@@ -24,12 +24,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             KageTvTheme {
                 val vm: KageViewModel = viewModel()
-                BackHandler(enabled = vm.backStack.size > 1) {
-                    if (vm.currentScreen is Screen.Player) {
-                        vm.onPlaybackExited()
-                    } else {
-                        vm.goBack()
-                    }
+                BackHandler(enabled = vm.backStack.size > 1 && vm.currentScreen !is Screen.Player) {
+                    vm.goBack()
                 }
                 key(vm.langVersion) {
                     when (val screen = vm.currentScreen) {

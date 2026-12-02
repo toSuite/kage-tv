@@ -32,6 +32,10 @@ sealed interface Screen {
     data object Settings : Screen
     data class Player(
         val item: EmbyItem,
+        val allSources: List<MediaSource>,
+        val sourceIdx: Int,
+        val audioIdx: Int,
+        val subIdx: Int,
         val source: MediaSource,
         val playSessionId: String,
         val streamUrl: String,
@@ -541,21 +545,29 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                     throw IllegalStateException("No playable media sources returned by server")
                 }
                 val playSessionId = info?.playSessionId.orEmpty().ifBlank { detailPlayback?.playSessionId.orEmpty() }
-                val src = if (useSelectedTracks) {
-                    sources.getOrElse(detailSourceIdx) { sources.first() }
-                } else {
-                    sources.first()
-                }
+                val chosenSrcIdx = if (useSelectedTracks) detailSourceIdx.coerceIn(0, sources.lastIndex) else 0
+                val src = sources[chosenSrcIdx]
                 val audios = src.audioStreams()
                 val subs = src.subtitleStreams()
 
-                val chosenAudio = if (useSelectedTracks) audios.getOrNull(detailAudioIdx) else null
+                val chosenAudioIdx = if (useSelectedTracks && audios.isNotEmpty()) {
+                    detailAudioIdx.coerceIn(0, audios.lastIndex)
+                } else {
+                    audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+                }
+                val chosenSubIdx = if (useSelectedTracks) {
+                    detailSubIdx.coerceIn(0, subs.size)
+                } else {
+                    if (subs.isEmpty()) 0 else subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+                }
+
+                val chosenAudio = audios.getOrNull(chosenAudioIdx)
                 val embeddedAudioOrdinal = if (chosenAudio != null && !chosenAudio.isExternal) {
                     audios.filter { !it.isExternal }.indexOfFirst { it.index == chosenAudio.index }
                 } else -1
 
-                val chosenSub = if (useSelectedTracks && detailSubIdx in subs.indices) subs[detailSubIdx] else null
-                val subExplicitlyOff = useSelectedTracks && subs.isNotEmpty() && detailSubIdx >= subs.size
+                val chosenSub = if (chosenSubIdx in subs.indices) subs[chosenSubIdx] else null
+                val subExplicitlyOff = subs.isNotEmpty() && chosenSubIdx >= subs.size
                 val extSubUrl = chosenSub?.let { c.buildExternalSubtitleUrl(it) }
                 val embeddedSubOrdinal = when {
                     subExplicitlyOff -> -2
@@ -568,6 +580,10 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 backStack.add(
                     Screen.Player(
                         item = item,
+                        allSources = sources,
+                        sourceIdx = chosenSrcIdx,
+                        audioIdx = chosenAudioIdx,
+                        subIdx = chosenSubIdx,
                         source = src,
                         playSessionId = playSessionId,
                         streamUrl = streamUrl,
