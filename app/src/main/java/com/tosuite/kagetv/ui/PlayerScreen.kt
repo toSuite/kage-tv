@@ -90,6 +90,12 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     var switchJob by remember { mutableStateOf<Job?>(null) }
     var isSwitchPending by remember { mutableStateOf(false) }
 
+    // Debounced (in-flight) scrubbing state for ← / →
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+    var seekBaseMs by remember { mutableLongStateOf(0L) }
+    var seekStepCount by remember { mutableIntStateOf(0) }
+    var seekJob by remember { mutableStateOf<Job?>(null) }
+
     // Target ordinals to apply once ExoPlayer tracks become ready after a stream load
     var desiredEmbeddedAudioOrdinal by remember(args.item.id) { mutableIntStateOf(args.embeddedAudioOrdinal) }
     var desiredEmbeddedSubOrdinal by remember(args.item.id) { mutableIntStateOf(args.embeddedSubOrdinal) }
@@ -336,6 +342,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
         onDispose {
             switchJob?.cancel()
+            seekJob?.cancel()
             val finalPayload = buildPayload()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -363,7 +370,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 client.reportProgress(buildPayload())
             }
             val idleMs = System.currentTimeMillis() - lastInteractionMs
-            if (showHud && !isPaused && !isBuffering && !isSwitchPending && playerError.isBlank() && idleMs >= 5000L) {
+            if (showHud && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= 5000L) {
                 showHud = false
                 hudRowHasFocus = false
                 runCatching { playerFocusRequester.requestFocus() }
@@ -380,6 +387,34 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             if (nextUpItem == null) return@LaunchedEffect
         }
         vm.playNextEpisode(next)
+    }
+
+    fun scheduleSeekStep(direction: Int) {
+        val cur = pendingSeekMs ?: exoPlayer.currentPosition.coerceAtLeast(0L).also {
+            seekBaseMs = it
+            seekStepCount = 0
+        }
+        seekStepCount++
+        val stepMs = when {
+            seekStepCount <= 4 -> 15_000L
+            seekStepCount <= 10 -> 30_000L
+            else -> 60_000L
+        }
+        val target = (cur + direction * stepMs).coerceIn(0L, durMs.coerceAtLeast(1L))
+        pendingSeekMs = target
+        showHud = true
+        lastInteractionMs = System.currentTimeMillis()
+
+        seekJob?.cancel()
+        seekJob = scope.launch {
+            delay(500L) // Commit seek once user stops pressing / holding ← or →
+            val finalTarget = pendingSeekMs ?: return@launch
+            pendingSeekMs = null
+            seekStepCount = 0
+            posMs = finalTarget
+            exoPlayer.seekTo(finalTarget)
+            lastInteractionMs = System.currentTimeMillis()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -416,16 +451,12 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
                     AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        exoPlayer.seekTo((exoPlayer.currentPosition + 15_000L).coerceAtMost(durMs))
-                        showHud = true
-                        lastInteractionMs = System.currentTimeMillis()
+                        scheduleSeekStep(1)
                         true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT,
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        exoPlayer.seekTo((exoPlayer.currentPosition - 15_000L).coerceAtLeast(0L))
-                        showHud = true
-                        lastInteractionMs = System.currentTimeMillis()
+                        scheduleSeekStep(-1)
                         true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN,
@@ -493,6 +524,16 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     .padding(horizontal = 36.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val displayedPosMs = pendingSeekMs ?: posMs
+                val seekDeltaText = pendingSeekMs?.let { target ->
+                    val diffSec = (target - seekBaseMs) / 1000L
+                    when {
+                        diffSec > 0 -> " (+${formatTimeMs(diffSec * 1000L)})"
+                        diffSec < 0 -> " (-${formatTimeMs(-diffSec * 1000L)})"
+                        else -> ""
+                    }
+                }.orEmpty()
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,15 +545,26 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "${formatTimeMs(posMs)} / ${formatTimeMs(durMs)}",
-                        color = KageColors.Accent,
-                        fontSize = 15.sp
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${formatTimeMs(displayedPosMs)} / ${formatTimeMs(durMs)}",
+                            color = if (pendingSeekMs != null) KageColors.Rating else KageColors.Accent,
+                            fontSize = 15.sp,
+                            fontWeight = if (pendingSeekMs != null) FontWeight.Bold else FontWeight.Normal
+                        )
+                        if (seekDeltaText.isNotEmpty()) {
+                            Text(
+                                text = seekDeltaText,
+                                color = KageColors.Rating,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 val totalDur = durMs.coerceAtLeast(1L).toFloat()
-                val frac = (posMs.toFloat() / totalDur).coerceIn(0f, 1f)
+                val frac = (displayedPosMs.toFloat() / totalDur).coerceIn(0f, 1f)
                 val bufFrac = (bufferedPosMs.toFloat() / totalDur).coerceIn(frac, 1f)
                 Box(
                     modifier = Modifier
@@ -531,7 +583,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                         modifier = Modifier
                             .fillMaxWidth(frac)
                             .height(5.dp)
-                            .background(KageColors.Focus)
+                            .background(if (pendingSeekMs != null) KageColors.Rating else KageColors.Focus)
                     )
                 }
 
