@@ -1,6 +1,7 @@
 package com.tosuite.kagetv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import com.tosuite.kagetv.data.EmbyItem
 fun TvChip(
     label: String,
     active: Boolean = false,
+    marquee: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -62,13 +64,22 @@ fun TvChip(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        val textMod = if (marquee) {
+            Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                initialDelayMillis = 800
+            )
+        } else {
+            Modifier
+        }
         Text(
             text = label,
             color = fg,
             fontSize = 14.sp,
             fontWeight = if (focused || active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+            modifier = textMod
         )
     }
 }
