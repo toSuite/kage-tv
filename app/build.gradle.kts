@@ -24,11 +24,20 @@ android {
 
     signingConfigs {
         val ksPath = System.getenv("SIGNING_KEYSTORE_PATH").orEmpty()
+        val ksPwd = System.getenv("SIGNING_STORE_PASSWORD").orEmpty()
         if (ksPath.isNotBlank() && file(ksPath).exists()) {
+            val resolvedAlias = runCatching {
+                val ks = java.security.KeyStore.getInstance("PKCS12")
+                file(ksPath).inputStream().use { ks.load(it, ksPwd.toCharArray()) }
+                val envAlias = System.getenv("SIGNING_KEY_ALIAS").orEmpty()
+                if (envAlias.isNotBlank() && ks.containsAlias(envAlias)) envAlias
+                else ks.aliases().nextElement()
+            }.getOrElse { System.getenv("SIGNING_KEY_ALIAS").orEmpty() }
+
             create("release") {
                 storeFile = file(ksPath)
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                storePassword = ksPwd
+                keyAlias = resolvedAlias
                 keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
                 storeType = "PKCS12"
             }
