@@ -51,35 +51,51 @@ fun HomeScreen(vm: KageViewModel) {
             .background(KageColors.Bg)
             .padding(horizontal = 36.dp, vertical = 22.dp)
     ) {
-        // Top Bar: Brand + Version + Multi-server pills + Search/Favorites/Settings
+        // Top Bar: Brand + short version + Multi-server pills + Search/Favorites/Settings
+        val shortVer = BuildConfig.VERSION_NAME.let { v ->
+            if (v.startsWith("dev-") && v.length > 11) v.take(11) else v
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("▶ kage", color = KageColors.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(BuildConfig.VERSION_NAME, color = KageColors.TextDim, fontSize = 13.sp)
-                Spacer(Modifier.width(8.dp))
-                vm.cfg.servers.forEach { srv ->
+                Text(shortVer, color = KageColors.TextDim, fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.width(18.dp))
+
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                items(vm.cfg.servers, key = { it.displayName() }) { srv ->
                     TvChip(
                         label = srv.displayName(),
                         active = srv.displayName() == activeServer,
                         onClick = {
-                            if (srv.displayName() != activeServer) vm.switchServer(srv)
+                            if (srv.displayName() != activeServer) {
+                                vm.switchServer(srv)
+                            } else {
+                                // Clicking active server refreshes Home
+                                vm.loadHome(force = true)
+                            }
                         }
                     )
                 }
             }
 
+            Spacer(Modifier.width(18.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvChip(label = "🔍 ${I18n.t("tab_search")}", onClick = { vm.navigateTo(Screen.Search) })
                 TvChip(label = "♥ ${I18n.t("tab_favorites")}", onClick = { vm.navigateTo(Screen.Favorites) })
                 TvChip(label = "⚙ ${I18n.t("tab_settings")}", onClick = { vm.navigateTo(Screen.Settings) })
-                TvChip(label = I18n.t("btn_refresh"), onClick = { vm.loadHome(force = true) })
             }
         }
 
