@@ -27,11 +27,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.tosuite.kagetv.BuildConfig
 import com.tosuite.kagetv.data.I18n
 
@@ -144,23 +149,47 @@ fun HomeScreen(vm: KageViewModel) {
                                 val shape = RoundedCornerShape(12.dp)
                                 Box(
                                     modifier = Modifier
-                                        .width(190.dp)
-                                        .height(92.dp)
+                                        .width(204.dp)
+                                        .height(114.dp)
+                                        .scale(if (focused) 1.04f else 1f)
                                         .clip(shape)
-                                        .background(if (focused) KageColors.Focus else KageColors.Surface)
-                                        .border(if (focused) 2.5.dp else 1.dp, if (focused) KageColors.Focus else KageColors.Border, shape)
+                                        .background(KageColors.Surface)
+                                        .border(
+                                            width = if (focused) 2.5.dp else 1.dp,
+                                            color = if (focused) KageColors.Focus else KageColors.Border,
+                                            shape = shape
+                                        )
                                         .onFocusChanged { focused = it.isFocused }
                                         .clickable { vm.navigateTo(Screen.Library(lib)) }
-                                        .padding(16.dp),
-                                    contentAlignment = Alignment.CenterStart
                                 ) {
+                                    AsyncImage(
+                                        model = client.libraryThumbUrl(lib, 360),
+                                        contentDescription = lib.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color(0x221A1B26),
+                                                        Color(0xDD1A1B26)
+                                                    )
+                                                )
+                                            )
+                                    )
                                     Text(
                                         text = lib.name,
-                                        color = if (focused) KageColors.OnFocus else KageColors.Text,
-                                        fontSize = 17.sp,
+                                        color = if (focused) KageColors.Focus else Color.White,
+                                        fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
