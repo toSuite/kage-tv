@@ -1,6 +1,5 @@
 package com.tosuite.kagetv.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -162,7 +161,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .width(if (isSeries) 156.dp else 190.dp)
+                            .width(190.dp)
                             .aspectRatio(2f / 3f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(KageColors.Surface)
@@ -227,9 +226,8 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                 color = KageColors.Text,
                                 fontSize = 14.sp,
                                 lineHeight = 19.sp,
-                                maxLines = if (isSeries) (if (headerFocused) 5 else 3) else (if (headerFocused) 10 else 4),
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.animateContentSize()
+                                maxLines = if (isSeries) 6 else 10,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
