@@ -65,6 +65,7 @@ fun LocalMediaCollectionView(
     getCachedPeople: ((EmbyItem) -> List<PersonRef>?)? = null,
     loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
     personAvatarUrl: ((String) -> String)? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     onItemClick: (EmbyItem) -> Unit
 ) {
     val sortKeys = remember { listOf("sort_year", "sort_rating", "sort_name") }
@@ -174,13 +175,20 @@ fun LocalMediaCollectionView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            BreadcrumbTitle(
-                prefixSegments = breadcrumbPrefix,
-                title = title,
-                suffix = "(${filteredItems.size}/${items.size})",
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(16.dp))
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BreadcrumbTitle(
+                    prefixSegments = breadcrumbPrefix,
+                    title = title,
+                    suffix = "(${filteredItems.size}/${items.size})",
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                headerAction?.invoke()
+            }
+            Spacer(Modifier.width(12.dp))
 
             Row(
                 modifier = Modifier.focusRestorer(),

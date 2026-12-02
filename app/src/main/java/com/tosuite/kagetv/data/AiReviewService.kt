@@ -66,7 +66,58 @@ class AiReviewService(private val context: Context) {
     }
 
     private fun cacheFile(itemId: String, lang: String): File =
-        File(cacheDir, "${sha256("v3|$itemId|$lang")}.json")
+        File(cacheDir, "${sha256("v4|$itemId|$lang")}.json")
+
+    private fun personCacheFile(personId: String, lang: String): File =
+        File(cacheDir, "${sha256("person|v1|$personId|$lang")}.json")
+
+    fun getCachedPersonBio(personId: String, lang: String): AiReviewResult? {
+        val f = personCacheFile(personId, lang)
+        if (!f.exists()) return null
+        if (System.currentTimeMillis() - f.lastModified() > cacheTtlMs) return null
+        return runCatching {
+            json.decodeFromString<AiReviewResult>(f.readText()).copy(fromCache = true)
+        }.getOrNull()
+    }
+
+    private fun savePersonCache(personId: String, lang: String, result: AiReviewResult) {
+        runCatching {
+            personCacheFile(personId, lang).writeText(json.encodeToString(result.copy(fromCache = false)))
+        }
+    }
+
+    suspend fun fetchPersonBio(
+        apiKey: String,
+        person: PersonRef,
+        sampleWorks: List<EmbyItem>,
+        lang: String
+    ): AiReviewResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        require(cleanKey.isNotBlank()) { "Gemini API Key is empty" }
+
+        getCachedPersonBio(person.id, lang)?.let { return@withContext it }
+
+        val contents = buildJsonArray {
+            add(buildJsonObject {
+                put("role", JsonPrimitive("user"))
+                put("parts", buildJsonArray {
+                    add(buildJsonObject {
+                        put("text", JsonPrimitive(buildPersonBioPrompt(person, sampleWorks, lang)))
+                    })
+                })
+            })
+        }
+
+        val (text, sources) = callGemini(cleanKey, contents)
+        val result = AiReviewResult(
+            text = text,
+            sources = sources,
+            generatedAtMs = System.currentTimeMillis(),
+            fromCache = false
+        )
+        savePersonCache(person.id, lang, result)
+        result
+    }
 
     fun getCached(itemId: String, lang: String): AiReviewResult? {
         val f = cacheFile(itemId, lang)
@@ -291,16 +342,44 @@ class AiReviewService(private val context: Context) {
 
     private fun buildReviewPrompt(item: EmbyItem, lang: String): String {
         val langInstruction = when (lang) {
-            "zh" -> "请像一位懂电影的朋友在客厅聊天一样，用自然、轻松、有温度的简体中文口语风格来聊这部作品，不要使用「看点：」「口碑：」「好评：」「槽点：」这类机械标签，也不要用Markdown加粗(**)或列表符号。总字数约420~500字，分成4个自然段（每段约100~130字，段与段之间换行）：第一段聊它最吸引人的地方和整体氛围，第二段顺带提一下豆瓣/IMDb/烂番茄的真实口碑与分数，第三段讲大家最夸赞的亮点（不剧透关键反转），第四段坦诚聊聊常见的槽点或不太适合哪类观众。"
-            "zh-TW" -> "請像一位懂電影的朋友在客廳聊天一樣，用自然、輕鬆、有溫度的繁體中文口語風格來聊這部作品，不要使用「看點：」「口碑：」「好評：」「槽點：」這類機械標籤，也不要用Markdown粗體(**)或清單符號。總字數約420~500字，分成4個自然段（段與段之間換行）：第一段聊最吸引人的氛圍與魅力，第二段帶到豆瓣/IMDb/爛番茄的真實口碑與評分，第三段聊大家最稱讚的亮點（不劇透關鍵反轉），第四段坦誠聊聊常見槽點或避雷提醒。"
-            "ja" -> "映画好きの友人がリビングで語りかけるような自然で親しみやすい日本語で書いてください。「見どころ：」「評価：」のような硬い見出しやMarkdown太字(**)・箇条書き記号は使わず、合計420〜500文字の4つの自然な段落に分けてください（1段落目：作品の魅力と雰囲気、2段落目：IMDbやFilmarksなどのリアルな評判とスコア、3段落目：ネタバレなしで高く評価されている点、4段落目：好みが分かれる点や注意点）。"
-            "es" -> "Escribe como un amigo cinéfilo charlando en el sofá: tono natural, cercano y fluido en español, sin etiquetas rígidas ni negritas Markdown (**). Unas 200-240 palabras en 4 párrafos naturales (1: ambiente y gancho; 2: recepción real y notas en IMDb/Rotten Tomatoes; 3: lo que más disfruta la gente sin spoilers; 4: pequeños peros o para quién puede no encajar)."
-            "de" -> "Schreibe wie ein filmbegeisterter Freund auf dem Sofa: locker, natürlich und persönlich auf Deutsch, ohne starre Überschriften, Aufzählungszeichen oder Markdown-Fettung (**). Ca. 200-240 Wörter in 4 natürlichen Absätzen (1: Stimmung und Reiz; 2: echte Bewertungen auf IMDb/Rotten Tomatoes; 3: was Zuschauer besonders loben, spoilerfrei; 4: häufige Kritikpunkte oder für wen es weniger passt)."
-            else -> "Write like a movie-loving friend chatting on the couch—warm, conversational, and natural English. Do NOT use robotic labels like 'Hook:' or 'Reception:', bullet points, or Markdown bold (**). Aim for 200-240 words split into 4 natural paragraphs: (1) the vibe and what pulls you in, (2) how audiences and critics actually received it with IMDb/Rotten Tomatoes context, (3) what people genuinely love without spoiling twists, and (4) honest caveats or who might bounce off it."
+            "zh" -> "请像一位懂电影的朋友在客厅聊天一样，用自然、轻松、有温度的简体中文口语来聊这部作品，不要使用「看点：」「口碑：」「好评：」「槽点：」这类机械标签，也不要用Markdown加粗(**)或列表符号。总字数精简控制在250~300字左右，分成4个简短自然段（每段约60~75字，段与段之间换行）：第一段聊最吸引人的氛围与看点，第二段带到豆瓣/IMDb/烂番茄的真实口碑与分数，第三段讲大家最夸赞的亮点（不剧透关键反转），第四段坦诚聊聊常见槽点或适合人群。最后再单独加第5行，用五星制（★与☆，满分5星）给这4个维度打分，严格按此格式输出：剧情 ★★★★☆ · 节奏 ★★★★☆ · 视听 ★★★★☆ · 推荐 ★★★★☆"
+            "zh-TW" -> "請像一位懂電影的朋友在客廳聊天一樣，用自然、輕鬆、有溫度的繁體中文口語來聊這部作品，不要使用「看點：」「口碑：」「好評：」「槽點：」這類機械標籤，也不要用Markdown粗體(**)或清單符號。總字數精簡控制在250~300字左右，分成4個簡短自然段（段與段之間換行）：第一段聊最吸引人的氛圍，第二段帶到豆瓣/IMDb/爛番茄口碑與評分，第三段講大家最稱讚的亮點（不劇透反轉），第四段聊聊常見槽點。最後單獨加第5行，用五星制（★與☆，滿分5星）嚴格按此格式打分：劇情 ★★★★☆ · 節奏 ★★★★☆ · 視聽 ★★★★☆ · 推薦 ★★★★☆"
+            "ja" -> "映画好きの友人が語るような自然な日本語で書いてください。硬い見出しやMarkdown太字(**)・箇条書きは禁止。合計250〜300文字の短い4段落に分けてください（1: 雰囲気と魅力、2: IMDbやFilmarks等の評価、3: ネタバレなしの高評価点、4: 注意点）。最後に5行目として、★と☆の5段階評価を必ず次の形式で1行出力してください：脚本 ★★★★☆ · テンポ ★★★★☆ · 映像音 ★★★★☆ · おすすめ ★★★★☆"
+            "es" -> "Escribe como un amigo cinéfilo en el sofá: tono natural y cercano en español, sin etiquetas rígidas ni negritas Markdown (**). Unas 130-160 palabras en 4 párrafos cortos (1: ambiente y gancho; 2: recepción y notas en IMDb/Rotten Tomatoes; 3: lo mejor sin spoilers; 4: pequeños peros). Añade al final una 5.ª línea exacta de valoración sobre 5 estrellas (★/☆): Guion ★★★★☆ · Ritmo ★★★★☆ · Audiovisual ★★★★☆ · Recom. ★★★★☆"
+            "de" -> "Schreibe wie ein filmbegeisterter Freund auf dem Sofa: locker und natürlich auf Deutsch, ohne starre Überschriften oder Markdown-Fettung (**). Ca. 130-160 Wörter in 4 kurzen Absätzen (1: Stimmung; 2: IMDb/Rotten Tomatoes Konsens; 3: Stärken spoilerfrei; 4: Kritikpunkte). Füge am Ende eine 5. Zeile mit 5-Sterne-Wertung (★/☆) exakt in diesem Format hinzu: Story ★★★★☆ · Tempo ★★★★☆ · Bild/Ton ★★★★☆ · Fazit ★★★★☆"
+            else -> "Write like a movie-loving friend chatting on the couch—warm, conversational English. No robotic labels, bullet points, or Markdown bold (**). Keep it crisp at 130-160 words across 4 short paragraphs: (1) vibe & appeal, (2) IMDb/Rotten Tomatoes reception, (3) what people love without spoiling twists, (4) honest caveats. Then add a 5th final line rating 4 dimensions out of 5 stars (★ and ☆) in this exact format: Story ★★★★☆ · Pacing ★★★★☆ · Visuals ★★★★☆ · Overall ★★★★☆"
         }
 
         return "Search for real audience reviews and ratings strictly for the exact work identified below (do NOT confuse with remakes, same-name titles, or movie/TV counterparts of different years or formats):\n" +
             buildExactMediaContext(item) +
             "\n\n$langInstruction"
+    }
+
+    private fun buildPersonBioPrompt(person: PersonRef, sampleWorks: List<EmbyItem>, lang: String): String {
+        val role = person.type.ifBlank { "Actor / Filmmaker" }
+        val knownFor = sampleWorks.take(5).mapNotNull { w ->
+            val name = w.name.trim()
+            if (name.isBlank()) null else {
+                val y = w.year()
+                if (y > 0) "$name ($y)" else name
+            }
+        }.joinToString(", ")
+
+        val ctx = buildString {
+            appendLine("- Name: ${person.name}")
+            appendLine("- Role: $role")
+            if (knownFor.isNotBlank()) appendLine("- Known Works in Library: $knownFor")
+        }.trimEnd()
+
+        val langInstruction = when (lang) {
+            "zh" -> "请用人物志与维基百科人物导语结合的自然口语风格，用简体中文介绍这位演职员，不要使用生硬小标题或Markdown加粗(**)。总字数约280~340字，分为3个流畅自然段 + 末尾2~3条冷知识：\n第1段：出生年代/籍贯、职业定位与最鲜明的银幕气质或行业地位；\n第2段：成名脉络与3~5部高光代表作（附年份或代表性成就）；\n第3段：表演或创作风格的独特魅力；\n最后单独起行写2~3条真正有趣的幕后冷知识/Fun Facts，每条以「✦ 」开头、各占1行。"
+            "zh-TW" -> "請用人物誌與維基百科導語結合的自然口語風格，用繁體中文介紹這位演職員，不要使用生硬小標題或Markdown粗體(**)。總字數約280~340字，分為3個自然段 + 末尾2~3條冷知識：\n第1段：出生年代/背景、職業定位與銀幕氣質；\n第2段：成名脈絡與3~5部高光代表作（附年份或成就）；\n第3段：表演或創作風格魅力；\n最後單獨起行寫2~3條有趣的幕後冷知識，每條以「✦ 」開頭、各佔1行。"
+            "ja" -> "人物コラムとWikipediaの導入部を合わせたような親しみやすい日本語で、この人物を紹介してください。硬い見出しやMarkdown太字(**)は禁止。合計280〜340文字で、3つの自然な段落（1: 経歴・個性、2: 3〜5本の代表作と転機、3: 演技や演出の魅力）に続けて、最後に面白いトリビアを2〜3個、各行「✦ 」で始めて書いてください。"
+            "es" -> "Presenta a esta figura del cine con el estilo cálido de un perfil biográfico y Wikipedia, sin títulos rígidos ni negritas Markdown (**). Unas 150-180 palabras en 3 párrafos fluidos (1: origen y presencia; 2: trayectoria y 3-5 obras clave con años; 3: estilo distintivo), seguidos al final por 2-3 datos curiosos reales, cada uno en su línea empezando por '✦ '."
+            "de" -> "Stelle diese Film-Persönlichkeit im warmen Stil eines Porträts kombiniert mit Wikipedia-Einleitung vor, ohne starre Überschriften oder Markdown-Fettung (**). Ca. 150-180 Wörter in 3 flüssigen Absätzen (1: Herkunft & Ausstrahlung; 2: Karriere & 3-5 Schlüsselwerke mit Jahren; 3: charakteristischer Stil), gefolgt von 2-3 interessanten Fakten, jeweils in einer eigenen Zeile beginnend mit '✦ '."
+            else -> "Write a warm, engaging profile blending magazine biography style with a crisp Wikipedia lead—no stiff headings or Markdown bold (**). Around 150-180 words in 3 flowing paragraphs: (1) background, persona, and stature; (2) breakthrough and 3-5 standout career works with years; (3) signature craft/style. Finish with 2-3 genuinely fun behind-the-scenes facts, each on its own line starting with '✦ '."
+        }
+
+        return "Search for accurate biographical information strictly for the person identified below (use the known works to disambiguate any same-name people):\n$ctx\n\n$langInstruction"
     }
 }

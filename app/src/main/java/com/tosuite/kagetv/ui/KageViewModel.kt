@@ -179,6 +179,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailAiFollowUps by mutableStateOf<List<AiFollowUpTurn>>(emptyList())
     var detailAiFollowUpLoading by mutableStateOf(false)
     var detailAiReviewError by mutableStateOf("")
+    private var personAiBioJob: Job? = null
+    var personAiBioOpen by mutableStateOf(false)
+    var personAiBioLoading by mutableStateOf(false)
+    var personAiBio by mutableStateOf<AiReviewResult?>(null)
+    var personAiBioError by mutableStateOf("")
     private var detailStickyPref: PlaybackTrackPref? = null
     private var detailUserOverrodeTracks: Boolean = false
 
@@ -488,6 +493,42 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 detailAiReviewError = e.message ?: "Failed to answer follow-up"
             }
             detailAiFollowUpLoading = false
+        }
+    }
+
+    fun closePersonAiBio() {
+        personAiBioJob?.cancel()
+        personAiBioOpen = false
+        personAiBioLoading = false
+        personAiBioError = ""
+    }
+
+    fun openPersonAiBio(person: PersonRef) {
+        val key = cfg.geminiApiKey.trim()
+        if (key.isBlank()) return
+        val lang = I18n.currentLang()
+        personAiBioJob?.cancel()
+        personAiBioOpen = true
+        personAiBioError = ""
+        val cached = aiReviewService.getCachedPersonBio(person.id, lang)
+        if (cached != null) {
+            personAiBio = cached
+            personAiBioLoading = false
+            return
+        }
+        personAiBio = null
+        personAiBioLoading = true
+        val sampleWorks = personWorks
+        personAiBioJob = viewModelScope.launch {
+            runCatching {
+                aiReviewService.fetchPersonBio(key, person, sampleWorks, lang)
+            }.onSuccess { res ->
+                personAiBio = res
+                personAiBioError = ""
+            }.onFailure { e ->
+                personAiBioError = e.message ?: "Failed to fetch AI bio"
+            }
+            personAiBioLoading = false
         }
     }
 
@@ -929,6 +970,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadPersonWorks(person: PersonRef) {
         val c = client ?: return
+        personAiBioJob?.cancel()
+        personAiBioOpen = false
+        personAiBioLoading = false
+        personAiBio = null
+        personAiBioError = ""
         personWorksPersonId = person.id
         personWorks = emptyList()
         viewModelScope.launch {

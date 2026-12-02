@@ -677,10 +677,15 @@ private fun AiReviewOverlay(
                     review != null -> {
                         val lines = review.text.lines().map { it.trim() }.filter { it.isNotBlank() }
                         lines.forEach { line ->
+                            val isRatingLine = line.contains('★')
+                            if (isRatingLine) {
+                                Spacer(Modifier.height(2.dp))
+                            }
                             Text(
                                 text = line,
-                                color = KageColors.Text,
-                                fontSize = 14.sp,
+                                color = if (isRatingLine) KageColors.Rating else KageColors.Text,
+                                fontSize = if (isRatingLine) 15.sp else 14.sp,
+                                fontWeight = if (isRatingLine) FontWeight.SemiBold else FontWeight.Normal,
                                 lineHeight = 22.sp
                             )
                         }
