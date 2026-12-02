@@ -64,7 +64,7 @@ data class HomeUiState(
     val libScrollOffset: Int = 0
 )
 
-data class PersonWorksUiState(
+data class LocalCollectionUiState(
     val sortIdx: Int = 0,
     val sortDesc: Boolean = true,
     val yearIdx: Int = 0,
@@ -112,7 +112,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var searchResults by mutableStateOf<List<EmbyItem>>(emptyList())
     var searchUiState by mutableStateOf(ScrollFocusState())
     var favoriteItems by mutableStateOf<List<EmbyItem>>(emptyList())
-    var favoritesUiState by mutableStateOf(ScrollFocusState())
+    var favoritesUiState by mutableStateOf(LocalCollectionUiState())
 
     // Detail state
     var detailItem by mutableStateOf<EmbyItem?>(null)
@@ -126,13 +126,13 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
     var personWorks by mutableStateOf<List<EmbyItem>>(emptyList())
     var personWorksPersonId by mutableStateOf("")
-    private val personWorksStates = mutableMapOf<String, PersonWorksUiState>()
+    private val personWorksStates = mutableMapOf<String, LocalCollectionUiState>()
     private var episodePlaybackJob: Job? = null
 
-    fun getPersonWorksState(personId: String): PersonWorksUiState =
-        personWorksStates[personId] ?: PersonWorksUiState()
+    fun getPersonWorksState(personId: String): LocalCollectionUiState =
+        personWorksStates[personId] ?: LocalCollectionUiState()
 
-    fun updatePersonWorksState(personId: String, state: PersonWorksUiState) {
+    fun updatePersonWorksState(personId: String, state: LocalCollectionUiState) {
         personWorksStates[personId] = state
     }
 
@@ -254,7 +254,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         libraryItems = emptyList()
         homeUiState = HomeUiState()
         searchUiState = ScrollFocusState()
-        favoritesUiState = ScrollFocusState()
+        favoritesUiState = LocalCollectionUiState()
         personWorksStates.clear()
         personWorksPersonId = ""
         backStack.clear()
@@ -420,7 +420,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             loading = true
             errorMsg = ""
             runCatching {
-                favoriteItems = c.getFavorites(80)
+                favoriteItems = c.getFavorites(200)
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load favorites"
             }

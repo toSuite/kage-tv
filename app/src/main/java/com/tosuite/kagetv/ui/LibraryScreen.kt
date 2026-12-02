@@ -118,10 +118,6 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     label = if (filter.listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
                     onClick = { vm.toggleListView(library) }
                 )
-                TvChip(
-                    label = I18n.t("btn_refresh"),
-                    onClick = { vm.loadLibraryPage(library, reset = true, force = true) }
-                )
             }
         }
 

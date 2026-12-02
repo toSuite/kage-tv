@@ -204,7 +204,7 @@ class EmbyClient(
         val sortOpt = LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }
         val sortOrder = if (filter.sortDesc) "Descending" else "Ascending"
         val cacheKey = "v2|$libraryId|${sortOpt.sortBy}|$sortOrder|${filter.minYear}|${filter.maxYear}|${filter.genre}|$startIndex|$limit"
-        val ttl = 3L * 24 * 3600 * 1000
+        val ttl = 10L * 60 * 1000
         if (sortOpt.sortBy != "Random") {
             readCache<ItemsResponse>("libpage", cacheKey, ttl)?.let { return it }
         }
@@ -267,8 +267,8 @@ class EmbyClient(
         return res.items
     }
 
-    suspend fun getFavorites(limit: Int = 80): List<EmbyItem> {
-        val ttl = 24L * 3600 * 1000
+    suspend fun getFavorites(limit: Int = 200): List<EmbyItem> {
+        val ttl = 60_000L
         readCache<ItemsResponse>("favorites", "fav_$limit", ttl)?.let { return it.items }
         val raw = requestRaw(
             "GET",
@@ -278,7 +278,7 @@ class EmbyClient(
                 "Recursive" to "true",
                 "IncludeItemTypes" to "Movie,Series,Episode,Video",
                 "Limit" to limit.toString(),
-                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,CommunityRating"
+                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,CommunityRating,RecursiveItemCount"
             )
         )
         val res = json.decodeFromString<ItemsResponse>(raw)

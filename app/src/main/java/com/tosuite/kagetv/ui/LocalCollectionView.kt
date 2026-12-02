@@ -1,0 +1,247 @@
+package com.tosuite.kagetv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.YEAR_PRESETS
+import com.tosuite.kagetv.data.filterAndSortWorks
+
+/**
+ * Reusable TV media collection screen with instant in-memory filtering/sorting,
+ * 2-line focused preview bar, Grid/List toggle, and exact scroll + focus restoration.
+ * Shared by FavoritesScreen and PersonWorksScreen.
+ */
+@Composable
+fun LocalMediaCollectionView(
+    title: String,
+    stateKey: String,
+    items: List<EmbyItem>,
+    loading: Boolean,
+    initialState: LocalCollectionUiState,
+    onPersistState: (LocalCollectionUiState) -> Unit,
+    posterUrl: (EmbyItem) -> String,
+    onItemClick: (EmbyItem) -> Unit
+) {
+    val sortKeys = remember { listOf("sort_year", "sort_rating", "sort_name") }
+    var sortIdx by remember(stateKey) { mutableIntStateOf(initialState.sortIdx) }
+    var sortDesc by remember(stateKey) { mutableStateOf(initialState.sortDesc) }
+    var yearIdx by remember(stateKey) { mutableIntStateOf(initialState.yearIdx) }
+    var selectedGenre by remember(stateKey) { mutableStateOf(initialState.selectedGenre) }
+    var listView by remember(stateKey) { mutableStateOf(initialState.listView) }
+    var focusedWorkId by remember(stateKey) { mutableStateOf(initialState.focusedItemId) }
+
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = initialState.scrollOffset
+    )
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = initialState.scrollOffset
+    )
+    val restoreFocusRequester = remember { FocusRequester() }
+    var focusRestored by remember(stateKey, listView) { mutableStateOf(false) }
+
+    fun persist(
+        scrollIdx: Int = if (listView) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex,
+        scrollOff: Int = if (listView) listState.firstVisibleItemScrollOffset else gridState.firstVisibleItemScrollOffset,
+        focusId: String? = focusedWorkId
+    ) {
+        onPersistState(
+            LocalCollectionUiState(
+                sortIdx = sortIdx,
+                sortDesc = sortDesc,
+                yearIdx = yearIdx,
+                selectedGenre = selectedGenre,
+                listView = listView,
+                focusedItemId = focusId,
+                scrollIndex = scrollIdx,
+                scrollOffset = scrollOff
+            )
+        )
+    }
+
+    val availableGenres = remember(items) {
+        items.flatMap { it.genres }.distinct().sorted()
+    }
+    val yearPreset = YEAR_PRESETS.getOrElse(yearIdx) { YEAR_PRESETS.first() }
+
+    val filteredItems = remember(items, sortIdx, sortDesc, yearIdx, selectedGenre) {
+        filterAndSortWorks(items, sortIdx, sortDesc, yearPreset, selectedGenre)
+    }
+
+    val targetFocusId = filteredItems.firstOrNull { it.id == focusedWorkId }?.id
+        ?: filteredItems.firstOrNull()?.id
+    val preview = filteredItems.firstOrNull { it.id == focusedWorkId } ?: filteredItems.firstOrNull()
+    val orderArrow = if (sortDesc) "↓" else "↑"
+
+    LaunchedEffect(targetFocusId, filteredItems.size, loading, listView) {
+        if (!focusRestored && (targetFocusId != null || !loading)) {
+            if (restoreFocusRequester.requestFocusSafely()) {
+                focusRestored = true
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KageColors.Bg)
+            .padding(horizontal = 32.dp, vertical = 18.dp)
+    ) {
+        // Permanent Top Filter Bar matching LibraryScreen
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = title,
+                    color = KageColors.Accent,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "(${filteredItems.size}/${items.size})",
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvChip(
+                    label = "${I18n.t(sortKeys[sortIdx])} $orderArrow",
+                    active = true,
+                    onClick = {
+                        sortIdx = (sortIdx + 1) % sortKeys.size
+                        persist(0, 0)
+                    },
+                    modifier = if (targetFocusId == null) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                )
+                TvChip(
+                    label = orderArrow,
+                    onClick = {
+                        sortDesc = !sortDesc
+                        persist(0, 0)
+                    }
+                )
+                TvChip(
+                    label = I18n.t(yearPreset.labelKey),
+                    active = yearIdx != 0,
+                    onClick = {
+                        yearIdx = (yearIdx + 1) % YEAR_PRESETS.size
+                        persist(0, 0)
+                    }
+                )
+                TvChip(
+                    label = selectedGenre.ifBlank { I18n.t("genre_all") },
+                    active = selectedGenre.isNotBlank(),
+                    onClick = {
+                        if (availableGenres.isNotEmpty()) {
+                            val opts = listOf("") + availableGenres
+                            val cur = opts.indexOf(selectedGenre).coerceAtLeast(0)
+                            selectedGenre = opts[(cur + 1) % opts.size]
+                            persist(0, 0)
+                        }
+                    }
+                )
+                TvChip(
+                    label = if (listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
+                    onClick = {
+                        listView = !listView
+                        persist()
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Quiet 2-line focused preview bar
+        FocusedItemPreviewBar(item = preview, loading = loading)
+
+        Spacer(Modifier.height(12.dp))
+
+        if (filteredItems.isEmpty()) {
+            Text(
+                text = if (loading) I18n.t("loading") else I18n.t("empty"),
+                color = KageColors.TextDim,
+                fontSize = 14.sp
+            )
+        } else if (listView) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(filteredItems, key = { it.id }) { item ->
+                    CompactItemRow(
+                        item = item,
+                        onFocused = { focusedWorkId = item.id },
+                        onClick = {
+                            focusedWorkId = item.id
+                            persist(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, item.id)
+                            onItemClick(item)
+                        },
+                        modifier = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                    )
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                items(filteredItems, key = { it.id }) { item ->
+                    PosterCard(
+                        item = item,
+                        posterUrl = posterUrl(item),
+                        onFocused = { focusedWorkId = item.id },
+                        onClick = {
+                            focusedWorkId = item.id
+                            persist(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, item.id)
+                            onItemClick(item)
+                        },
+                        modifier = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                    )
+                }
+            }
+        }
+    }
+}
