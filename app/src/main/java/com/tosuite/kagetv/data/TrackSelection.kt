@@ -75,9 +75,60 @@ fun buildTrackPref(
     )
 }
 
-fun defaultAudioIndex(source: MediaSource): Int {
+private fun scoreAudioForLanguage(stream: MediaStream, preferredLang: String): Int {
+    val lang = stream.language.lowercase()
+    val text = "${stream.displayTitle} ${stream.title} $lang".lowercase()
+    val base = if (preferredLang == "zh") {
+        when {
+            listOf("国语", "國語", "普通话", "普通話", "mandarin", "cmn", "zh-cn", "zh-hans").any { text.contains(it) } -> 300
+            lang in setOf("chi", "zho", "zh") || listOf("中文", "chinese", "汉语", "華語").any { text.contains(it) } -> {
+                if (listOf("粤", "粵", "cantonese", "yue").any { text.contains(it) }) 180 else 250
+            }
+            listOf("粤", "粵", "cantonese", "yue").any { text.contains(it) } -> 180
+            else -> 0
+        }
+    } else {
+        when {
+            lang in setOf("eng", "en") || text.contains("english") -> 250
+            else -> 0
+        }
+    }
+    if (base == 0) return 0
+    return base + (if (stream.isDefault) 10 else 0)
+}
+
+private fun scoreSubtitleForLanguage(stream: MediaStream, preferredLang: String): Int {
+    val lang = stream.language.lowercase()
+    val text = "${stream.displayTitle} ${stream.title} $lang".lowercase()
+    val base = if (preferredLang == "zh") {
+        when {
+            listOf("简体", "简中", "简日", "简英", "简繁", "chs", "zh-cn", "zh-hans", "simplified", "gb").any { text.contains(it) } -> 300
+            listOf("繁体", "繁體", "繁中", "繁日", "繁英", "cht", "zh-tw", "zh-hk", "zh-hant", "traditional", "big5", "粤", "粵").any { text.contains(it) } -> 180
+            lang in setOf("chi", "zho", "zh", "cmn") || listOf("中文", "chinese", "双语", "雙語").any { text.contains(it) } -> 240
+            else -> 0
+        }
+    } else {
+        when {
+            lang in setOf("eng", "en") || text.contains("english") -> {
+                if (listOf("sdh", "cc", "forced").any { text.contains(it) }) 200 else 250
+            }
+            else -> 0
+        }
+    }
+    if (base == 0) return 0
+    return base + (if (stream.isDefault) 10 else 0)
+}
+
+fun defaultAudioIndex(source: MediaSource, preferredLang: String = I18n.currentLang()): Int {
     val audios = source.audioStreams()
     if (audios.isEmpty()) return 0
+    val bestIdx = audios.indices
+        .map { idx -> idx to scoreAudioForLanguage(audios[idx], preferredLang) }
+        .filter { it.second > 0 }
+        .maxByOrNull { it.second }
+        ?.first
+    if (bestIdx != null) return bestIdx
+
     source.defaultAudioStreamIndex?.let { defStreamIdx ->
         val matched = audios.indexOfFirst { it.index == defStreamIdx }
         if (matched >= 0) return matched
@@ -85,9 +136,16 @@ fun defaultAudioIndex(source: MediaSource): Int {
     return audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
 }
 
-fun defaultSubtitleIndex(source: MediaSource): Int {
+fun defaultSubtitleIndex(source: MediaSource, preferredLang: String = I18n.currentLang()): Int {
     val subs = source.subtitleStreams()
     if (subs.isEmpty()) return 0
+    val bestIdx = subs.indices
+        .map { idx -> idx to scoreSubtitleForLanguage(subs[idx], preferredLang) }
+        .filter { it.second > 0 }
+        .maxByOrNull { it.second }
+        ?.first
+    if (bestIdx != null) return bestIdx
+
     source.defaultSubtitleStreamIndex?.let { defStreamIdx ->
         if (defStreamIdx < 0) return subs.size // server recommends subtitles off
         val matched = subs.indexOfFirst { it.index == defStreamIdx }

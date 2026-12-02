@@ -13,6 +13,8 @@ object I18n {
         }
     }
 
+    fun currentLang(): String = lang
+
     fun t(key: String): String {
         val dict = if (lang == "zh") zh else en
         return dict[key] ?: en[key] ?: key

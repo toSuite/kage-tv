@@ -30,6 +30,7 @@ class CoreLogicTest {
 
     @Test
     fun resolveTrackSelection_handlesEmbeddedExternalAndOffSubtitles() {
+        I18n.init("zh")
         val src = MediaSource(
             id = "src1",
             mediaStreams = listOf(
@@ -269,5 +270,34 @@ class CoreLogicTest {
         assertEquals(6, computeGridNextIndex(5, 14, 6, GridDirection.RIGHT))
         // Right on non-edge column -> null (handled natively)
         assertNull(computeGridNextIndex(4, 14, 6, GridDirection.RIGHT))
+    }
+
+    @Test
+    fun defaultTrackSelection_matchesDisplayLanguageSmartly() {
+        val animeSrc = MediaSource(
+            id = "anime1",
+            mediaStreams = listOf(
+                MediaStream(index = 0, type = "Audio", codec = "aac", language = "jpn", isDefault = true),
+                MediaStream(index = 1, type = "Subtitle", codec = "ass", language = "eng", displayTitle = "English", isDefault = true),
+                MediaStream(index = 2, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "繁体中文"),
+                MediaStream(index = 3, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "简体中文")
+            )
+        )
+        // Chinese UI: keeps Japanese default audio (no zh audio), picks Simplified Chinese sub over Traditional & English
+        assertEquals(0, defaultAudioIndex(animeSrc, "zh"))
+        assertEquals(2, defaultSubtitleIndex(animeSrc, "zh"))
+        // English UI: picks English sub
+        assertEquals(0, defaultSubtitleIndex(animeSrc, "en"))
+
+        val bilingualMovie = MediaSource(
+            id = "movie1",
+            mediaStreams = listOf(
+                MediaStream(index = 0, type = "Audio", codec = "ac3", language = "eng", displayTitle = "English", isDefault = true),
+                MediaStream(index = 1, type = "Audio", codec = "ac3", language = "chi", displayTitle = "粤语"),
+                MediaStream(index = 2, type = "Audio", codec = "ac3", language = "chi", displayTitle = "国语")
+            )
+        )
+        assertEquals(2, defaultAudioIndex(bilingualMovie, "zh")) // Prefers Mandarin over Cantonese & English
+        assertEquals(0, defaultAudioIndex(bilingualMovie, "en")) // Prefers English
     }
 }
