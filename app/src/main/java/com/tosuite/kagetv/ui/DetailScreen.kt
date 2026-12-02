@@ -58,16 +58,20 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         else -> null
     }
     val playFocusRequester = remember { FocusRequester() }
+    val expandedFirstPersonRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     var initialPlayFocused by remember(fallbackItem.id) { mutableStateOf(false) }
     var headerFocused by remember(item.id) { mutableStateOf(false) }
     var episodesSectionFocused by remember(item.id) { mutableStateOf(false) }
-    val keepTopPinned = headerFocused || episodesSectionFocused
+    var castSectionFocused by remember(item.id) { mutableStateOf(false) }
+    var showAllCast by remember(item.id) { mutableStateOf(false) }
+    var pendingFocusExpandedCast by remember(item.id) { mutableStateOf(false) }
+    val keepTopPinned = (headerFocused || episodesSectionFocused) && !pendingFocusExpandedCast
 
     LaunchedEffect(item.id, playableTarget?.id) {
         if (!initialPlayFocused && playableTarget != null) {
             listState.scrollToItem(0, 0)
-            if (runCatching { playFocusRequester.requestFocus() }.isSuccess) {
+            if (playFocusRequester.requestFocusSafely()) {
                 initialPlayFocused = true
             }
         }
@@ -76,6 +80,13 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     LaunchedEffect(keepTopPinned) {
         if (keepTopPinned && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)) {
             listState.animateScrollToItem(0, 0)
+        }
+    }
+
+    LaunchedEffect(castSectionFocused) {
+        if (castSectionFocused) {
+            val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(index = lastIdx, scrollOffset = 10_000)
         }
     }
 
@@ -97,15 +108,15 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         }
     }
 
-    val bringIntoViewSpec = remember(keepTopPinned) {
+    val bringIntoViewSpec = remember(keepTopPinned, castSectionFocused) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(
                 offset: Float,
                 size: Float,
                 containerSize: Float
             ): Float {
-                // Keep vertical viewport pinned at top until focus moves down to More Like This
-                if (keepTopPinned) return 0f
+                // Vertical viewport is pinned to top for Header/Episodes and to bottom for Cast & Crew
+                if (keepTopPinned || castSectionFocused) return 0f
                 return horizontalBringIntoViewSpec.calculateScrollDistance(offset, size, containerSize)
             }
         }
@@ -115,6 +126,14 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         val directors = item.people.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
         val others = item.people.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
         (directors + others).distinctBy { it.id }
+    }
+
+    LaunchedEffect(showAllCast, pendingFocusExpandedCast, allPeople.size) {
+        if (showAllCast && pendingFocusExpandedCast && allPeople.size > 6) {
+            if (expandedFirstPersonRequester.requestFocusSafely()) {
+                pendingFocusExpandedCast = false
+            }
+        }
     }
 
     CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
@@ -383,27 +402,40 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
             // Cast & Crew (default 6 avatars + "All (N)" expand card)
             if (allPeople.isNotEmpty()) {
                 item {
-                    var showAllCast by remember(item.id) { mutableStateOf(false) }
                     val visiblePeople = if (showAllCast || allPeople.size <= 6) allPeople else allPeople.take(6)
                     CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { castSectionFocused = it.hasFocus },
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(I18n.t("sec_cast"), color = KageColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                items(visiblePeople, key = { it.id }) { person ->
+                                itemsIndexed(visiblePeople, key = { _, p -> p.id }) { idx, person ->
+                                    val cardMod = if (idx == 6) {
+                                        Modifier.focusRequester(expandedFirstPersonRequester)
+                                    } else {
+                                        Modifier
+                                    }
                                     PersonCard(
                                         person = person,
                                         avatarUrl = client.personThumbUrl(person.id, 160),
-                                        onClick = { vm.navigateTo(Screen.PersonWorks(person)) }
+                                        onClick = { vm.navigateTo(Screen.PersonWorks(person)) },
+                                        modifier = cardMod
                                     )
                                 }
                                 if (!showAllCast && allPeople.size > 6) {
                                     item(key = "more_cast") {
                                         MorePeopleCard(
                                             totalCount = allPeople.size,
-                                            onClick = { showAllCast = true }
+                                            onClick = {
+                                                pendingFocusExpandedCast = true
+                                                showAllCast = true
+                                            }
                                         )
                                     }
                                 }

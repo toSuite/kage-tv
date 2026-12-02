@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,6 +48,50 @@ import com.tosuite.kagetv.data.I18n
 fun HomeScreen(vm: KageViewModel) {
     val client = vm.client ?: return
     val activeServer = vm.cfg.currentServer()?.displayName().orEmpty()
+    val resumeRowState = rememberLazyListState(
+        initialFirstVisibleItemIndex = vm.homeResumeScrollIndex,
+        initialFirstVisibleItemScrollOffset = vm.homeResumeScrollOffset
+    )
+    val libRowState = rememberLazyListState(
+        initialFirstVisibleItemIndex = vm.homeLibScrollIndex,
+        initialFirstVisibleItemScrollOffset = vm.homeLibScrollOffset
+    )
+    val restoreFocusRequester = remember { FocusRequester() }
+    var focusRestored by remember { mutableStateOf(false) }
+
+    val savedKeyValid = when {
+        vm.homeLastFocusKey in listOf("tab:search", "tab:favorites", "tab:settings") -> true
+        vm.homeLastFocusKey.startsWith("server:") ->
+            vm.cfg.servers.any { "server:${it.displayName()}" == vm.homeLastFocusKey }
+        vm.homeLastFocusKey.startsWith("resume:") ->
+            vm.resumeItems.any { "resume:${it.id}" == vm.homeLastFocusKey }
+        vm.homeLastFocusKey.startsWith("lib:") ->
+            vm.libraries.any { "lib:${it.id}" == vm.homeLastFocusKey }
+        else -> false
+    }
+    val targetFocusKey = when {
+        savedKeyValid -> vm.homeLastFocusKey
+        vm.resumeItems.isNotEmpty() -> "resume:${vm.resumeItems.first().id}"
+        vm.libraries.isNotEmpty() -> "lib:${vm.libraries.first().id}"
+        vm.cfg.servers.isNotEmpty() -> "server:${activeServer.ifBlank { vm.cfg.servers.first().displayName() }}"
+        else -> "tab:search"
+    }
+
+    LaunchedEffect(targetFocusKey, vm.resumeItems.size, vm.libraries.size) {
+        if (!focusRestored) {
+            if (restoreFocusRequester.requestFocusSafely()) {
+                focusRestored = true
+            }
+        }
+    }
+
+    fun saveHomeState(focusKey: String) {
+        vm.homeLastFocusKey = focusKey
+        vm.homeResumeScrollIndex = resumeRowState.firstVisibleItemIndex
+        vm.homeResumeScrollOffset = resumeRowState.firstVisibleItemScrollOffset
+        vm.homeLibScrollIndex = libRowState.firstVisibleItemIndex
+        vm.homeLibScrollOffset = libRowState.firstVisibleItemScrollOffset
+    }
 
     Column(
         modifier = Modifier
@@ -75,17 +123,20 @@ fun HomeScreen(vm: KageViewModel) {
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
             ) {
                 items(vm.cfg.servers, key = { it.displayName() }) { srv ->
+                    val srvKey = "server:${srv.displayName()}"
                     TvChip(
                         label = srv.displayName(),
                         active = srv.displayName() == activeServer,
                         onClick = {
+                            saveHomeState(srvKey)
                             if (srv.displayName() != activeServer) {
                                 vm.switchServer(srv)
                             } else {
                                 // Clicking active server refreshes Home
                                 vm.loadHome(force = true)
                             }
-                        }
+                        },
+                        modifier = if (targetFocusKey == srvKey) Modifier.focusRequester(restoreFocusRequester) else Modifier
                     )
                 }
             }
@@ -93,9 +144,30 @@ fun HomeScreen(vm: KageViewModel) {
             Spacer(Modifier.width(18.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvChip(label = "🔍 ${I18n.t("tab_search")}", onClick = { vm.navigateTo(Screen.Search) })
-                TvChip(label = "♥ ${I18n.t("tab_favorites")}", onClick = { vm.navigateTo(Screen.Favorites) })
-                TvChip(label = "⚙ ${I18n.t("tab_settings")}", onClick = { vm.navigateTo(Screen.Settings) })
+                TvChip(
+                    label = "🔍 ${I18n.t("tab_search")}",
+                    onClick = {
+                        saveHomeState("tab:search")
+                        vm.navigateTo(Screen.Search)
+                    },
+                    modifier = if (targetFocusKey == "tab:search") Modifier.focusRequester(restoreFocusRequester) else Modifier
+                )
+                TvChip(
+                    label = "♥ ${I18n.t("tab_favorites")}",
+                    onClick = {
+                        saveHomeState("tab:favorites")
+                        vm.navigateTo(Screen.Favorites)
+                    },
+                    modifier = if (targetFocusKey == "tab:favorites") Modifier.focusRequester(restoreFocusRequester) else Modifier
+                )
+                TvChip(
+                    label = "⚙ ${I18n.t("tab_settings")}",
+                    onClick = {
+                        saveHomeState("tab:settings")
+                        vm.navigateTo(Screen.Settings)
+                    },
+                    modifier = if (targetFocusKey == "tab:settings") Modifier.focusRequester(restoreFocusRequester) else Modifier
+                )
             }
         }
 
@@ -129,15 +201,21 @@ fun HomeScreen(vm: KageViewModel) {
                         )
                     } else {
                         LazyRow(
+                            state = resumeRowState,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             items(vm.resumeItems, key = { it.id }) { item ->
+                                val itemKey = "resume:${item.id}"
                                 PosterCard(
                                     item = item,
                                     posterUrl = client.posterUrl(item, 260),
                                     width = 138.dp,
-                                    onClick = { vm.navigateTo(Screen.Detail(item)) }
+                                    onClick = {
+                                        saveHomeState(itemKey)
+                                        vm.navigateTo(Screen.Detail(item))
+                                    },
+                                    modifier = if (targetFocusKey == itemKey) Modifier.focusRequester(restoreFocusRequester) else Modifier
                                 )
                             }
                         }
@@ -163,14 +241,16 @@ fun HomeScreen(vm: KageViewModel) {
                         )
                     } else {
                         LazyRow(
+                            state = libRowState,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             items(vm.libraries, key = { it.id }) { lib ->
+                                val libKey = "lib:${lib.id}"
                                 var focused by remember { mutableStateOf(false) }
                                 val shape = RoundedCornerShape(12.dp)
                                 Box(
-                                    modifier = Modifier
+                                    modifier = (if (targetFocusKey == libKey) Modifier.focusRequester(restoreFocusRequester) else Modifier)
                                         .width(204.dp)
                                         .height(114.dp)
                                         .scale(if (focused) 1.04f else 1f)
@@ -182,7 +262,10 @@ fun HomeScreen(vm: KageViewModel) {
                                             shape = shape
                                         )
                                         .onFocusChanged { focused = it.isFocused }
-                                        .clickable { vm.navigateTo(Screen.Library(lib)) }
+                                        .clickable {
+                                            saveHomeState(libKey)
+                                            vm.navigateTo(Screen.Library(lib))
+                                        }
                                 ) {
                                     AsyncImage(
                                         model = client.libraryThumbUrl(lib, 360),

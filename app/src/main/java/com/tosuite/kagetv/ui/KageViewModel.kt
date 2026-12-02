@@ -47,6 +47,17 @@ sealed interface Screen {
     ) : Screen
 }
 
+data class PersonWorksUiState(
+    val sortIdx: Int = 0,
+    val sortDesc: Boolean = true,
+    val yearIdx: Int = 0,
+    val selectedGenre: String = "",
+    val listView: Boolean = false,
+    val focusedItemId: String? = null,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0
+)
+
 class KageViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConfigStore(application)
 
@@ -67,6 +78,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     // Home state
     var resumeItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var libraries by mutableStateOf<List<EmbyItem>>(emptyList())
+    var homeLastFocusKey by mutableStateOf("")
+    var homeResumeScrollIndex by mutableStateOf(0)
+    var homeResumeScrollOffset by mutableStateOf(0)
+    var homeLibScrollIndex by mutableStateOf(0)
+    var homeLibScrollOffset by mutableStateOf(0)
 
     // Library state
     var libraryItems by mutableStateOf<List<EmbyItem>>(emptyList())
@@ -81,7 +97,13 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     // Search & Favorites
     var searchQuery by mutableStateOf("")
     var searchResults by mutableStateOf<List<EmbyItem>>(emptyList())
+    var searchFocusedId by mutableStateOf<String?>(null)
+    var searchScrollIndex by mutableStateOf(0)
+    var searchScrollOffset by mutableStateOf(0)
     var favoriteItems by mutableStateOf<List<EmbyItem>>(emptyList())
+    var favoritesFocusedId by mutableStateOf<String?>(null)
+    var favoritesScrollIndex by mutableStateOf(0)
+    var favoritesScrollOffset by mutableStateOf(0)
 
     // Detail state
     var detailItem by mutableStateOf<EmbyItem?>(null)
@@ -94,7 +116,16 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailSelectedSeasonIdx by mutableStateOf(0)
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
     var personWorks by mutableStateOf<List<EmbyItem>>(emptyList())
+    var personWorksPersonId by mutableStateOf("")
+    private val personWorksStates = mutableMapOf<String, PersonWorksUiState>()
     private var episodePlaybackJob: Job? = null
+
+    fun getPersonWorksState(personId: String): PersonWorksUiState =
+        personWorksStates[personId] ?: PersonWorksUiState()
+
+    fun updatePersonWorksState(personId: String, state: PersonWorksUiState) {
+        personWorksStates[personId] = state
+    }
 
     // Language tick so Compose recomposes when user toggles language
     var langVersion by mutableStateOf(0)
@@ -129,8 +160,22 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         if (backStack.size <= 1) return false
         backStack.removeAt(backStack.lastIndex)
         errorMsg = ""
-        if (currentScreen is Screen.Home) {
-            loadHome(force = false)
+        when (val cur = currentScreen) {
+            is Screen.Home -> loadHome(force = false)
+            is Screen.Detail -> {
+                val matchCurrent = detailItem?.id == cur.item.id ||
+                    detailActiveEpisode?.id == cur.item.id ||
+                    (cur.item.type == "Episode" && cur.item.seriesId.isNotBlank() && detailItem?.id == cur.item.seriesId)
+                if (!matchCurrent) {
+                    loadDetail(cur.item)
+                }
+            }
+            is Screen.PersonWorks -> {
+                if (personWorksPersonId != cur.person.id) {
+                    loadPersonWorks(cur.person)
+                }
+            }
+            else -> Unit
         }
         return true
     }
@@ -198,6 +243,19 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         resumeItems = emptyList()
         libraries = emptyList()
         libraryItems = emptyList()
+        homeLastFocusKey = ""
+        homeResumeScrollIndex = 0
+        homeResumeScrollOffset = 0
+        homeLibScrollIndex = 0
+        homeLibScrollOffset = 0
+        searchFocusedId = null
+        searchScrollIndex = 0
+        searchScrollOffset = 0
+        favoritesFocusedId = null
+        favoritesScrollIndex = 0
+        favoritesScrollOffset = 0
+        personWorksStates.clear()
+        personWorksPersonId = ""
         backStack.clear()
         backStack.add(Screen.Home)
         loadHome(force = true)
@@ -462,6 +520,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadPersonWorks(person: PersonRef) {
         val c = client ?: return
+        personWorksPersonId = person.id
         personWorks = emptyList()
         viewModelScope.launch {
             loading = true

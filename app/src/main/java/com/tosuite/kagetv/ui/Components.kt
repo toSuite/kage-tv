@@ -23,10 +23,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -40,6 +42,20 @@ import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.PersonRef
+
+/**
+ * Waits for Lazy layouts to finish subcomposition/layout before requesting focus,
+ * preventing silent focus loss on screen entry and back-navigation.
+ */
+suspend fun FocusRequester.requestFocusSafely(maxAttempts: Int = 8): Boolean {
+    repeat(maxAttempts) {
+        withFrameNanos { }
+        if (runCatching { requestFocus() }.isSuccess) {
+            return true
+        }
+    }
+    return false
+}
 
 @Composable
 fun TvChip(

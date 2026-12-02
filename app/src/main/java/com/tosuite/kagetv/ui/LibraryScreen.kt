@@ -53,11 +53,14 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     )
     val restoreFocusRequester = remember { FocusRequester() }
     var focusRestored by remember(library.id, filter.listView) { mutableStateOf(false) }
+    val targetFocusId = vm.libraryItems.firstOrNull { it.id == vm.focusedItem?.id }?.id
+        ?: vm.libraryItems.firstOrNull()?.id
 
-    LaunchedEffect(vm.libraryItems.size, filter.listView) {
-        if (!focusRestored && vm.libraryItems.isNotEmpty() && vm.focusedItem != null) {
-            focusRestored = true
-            runCatching { restoreFocusRequester.requestFocus() }
+    LaunchedEffect(targetFocusId, vm.libraryItems.size, vm.loading, filter.listView) {
+        if (!focusRestored && (targetFocusId != null || !vm.loading)) {
+            if (restoreFocusRequester.requestFocusSafely()) {
+                focusRestored = true
+            }
         }
     }
 
@@ -94,7 +97,12 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvChip(label = "$sortLabel $orderArrow", active = true, onClick = { vm.cycleSort(library) })
+                TvChip(
+                    label = "$sortLabel $orderArrow",
+                    active = true,
+                    onClick = { vm.cycleSort(library) },
+                    modifier = if (targetFocusId == null) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                )
                 TvChip(label = orderArrow, onClick = { vm.toggleSortOrder(library) })
                 TvChip(
                     label = yearLabel,
@@ -175,7 +183,6 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         }
 
         // Body: Ultra-light 6-column Poster Grid OR Compact List
-        val targetFocusId = vm.focusedItem?.id
         if (filter.listView) {
             LazyColumn(
                 state = listState,
