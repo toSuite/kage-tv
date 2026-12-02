@@ -4,7 +4,7 @@ import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.MediaStream
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
-import com.tosuite.kagetv.data.UserItemData
+import com.tosuite.kagetv.data.UserData
 import com.tosuite.kagetv.data.YearPreset
 import com.tosuite.kagetv.data.buildYearPresets
 import com.tosuite.kagetv.data.defaultAudioIndex
@@ -98,7 +98,7 @@ class CoreLogicTest {
             productionYear = 2010,
             communityRating = 8.8,
             runTimeTicks = 148L * 60L * TICKS_PER_SECOND,
-            userData = UserItemData(playbackPositionTicks = 74L * 60L * TICKS_PER_SECOND)
+            userData = UserData(playbackPositionTicks = 74L * 60L * TICKS_PER_SECOND)
         )
         assertEquals(2010, item.year())
         assertEquals(148, item.durationMinutes())
