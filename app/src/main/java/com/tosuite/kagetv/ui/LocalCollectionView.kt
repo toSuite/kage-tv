@@ -62,6 +62,7 @@ fun LocalMediaCollectionView(
     initialState: LocalCollectionUiState,
     onPersistState: (LocalCollectionUiState) -> Unit,
     posterUrl: (EmbyItem) -> String,
+    getCachedPeople: ((EmbyItem) -> List<PersonRef>?)? = null,
     loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
     personAvatarUrl: ((String) -> String)? = null,
     onItemClick: (EmbyItem) -> Unit
@@ -238,6 +239,7 @@ fun LocalMediaCollectionView(
             filteredItems = filteredItems,
             focusedWorkIdState = focusedWorkIdState,
             loading = loading,
+            getCachedPeople = getCachedPeople,
             loadPeople = loadPeople,
             personAvatarUrl = personAvatarUrl
         )
@@ -342,6 +344,7 @@ private fun CollectionPreviewHeader(
     filteredItems: List<EmbyItem>,
     focusedWorkIdState: State<String?>,
     loading: Boolean,
+    getCachedPeople: ((EmbyItem) -> List<PersonRef>?)? = null,
     loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
     personAvatarUrl: ((String) -> String)? = null
 ) {
@@ -352,6 +355,7 @@ private fun CollectionPreviewHeader(
     FocusedItemPreviewBar(
         item = preview,
         loading = loading,
+        getCachedPeople = getCachedPeople,
         loadPeople = loadPeople,
         personAvatarUrl = personAvatarUrl
     )

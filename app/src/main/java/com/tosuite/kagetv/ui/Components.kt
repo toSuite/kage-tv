@@ -768,6 +768,7 @@ fun MorePeopleCard(
 fun FocusedItemPreviewBar(
     item: EmbyItem?,
     loading: Boolean,
+    getCachedPeople: ((EmbyItem) -> List<PersonRef>?)? = null,
     loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
     personAvatarUrl: ((String) -> String)? = null,
     modifier: Modifier = Modifier
@@ -775,21 +776,34 @@ fun FocusedItemPreviewBar(
     var castItemId by remember { mutableStateOf("") }
     var previewCast by remember { mutableStateOf<List<PersonRef>>(emptyList()) }
 
-    LaunchedEffect(item?.id, loadPeople) {
+    LaunchedEffect(item?.id, getCachedPeople, loadPeople) {
         val target = item
+        if (target == null) {
+            castItemId = ""
+            previewCast = emptyList()
+            return@LaunchedEffect
+        }
+        fun top6People(list: List<PersonRef>): List<PersonRef> {
+            val directors = list.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+            val others = list.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+            return (directors + others).distinctBy { it.id }.take(6)
+        }
+        val cached = getCachedPeople?.invoke(target)
+        if (cached != null) {
+            val top6 = top6People(cached)
+            previewCast = top6
+            castItemId = if (top6.isNotEmpty()) target.id else ""
+            return@LaunchedEffect
+        }
         castItemId = ""
         previewCast = emptyList()
-        if (target == null || loadPeople == null) return@LaunchedEffect
+        if (loadPeople == null) return@LaunchedEffect
         delay(500L)
         val loaded = runCatching { loadPeople(target) }.getOrDefault(emptyList())
-        if (loaded.isNotEmpty()) {
-            val directors = loaded.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
-            val others = loaded.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
-            val top6 = (directors + others).distinctBy { it.id }.take(6)
-            if (top6.isNotEmpty()) {
-                previewCast = top6
-                castItemId = target.id
-            }
+        val top6 = top6People(loaded)
+        if (top6.isNotEmpty()) {
+            previewCast = top6
+            castItemId = target.id
         }
     }
 

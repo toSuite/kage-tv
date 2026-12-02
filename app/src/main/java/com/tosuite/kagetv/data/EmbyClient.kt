@@ -81,6 +81,7 @@ class EmbyClient(
         val hash = sha256("$baseUrl|$userId").take(12)
         File(File(context.cacheDir, "api_cache"), hash).apply { mkdirs() }
     }
+    private val itemMemCache = java.util.concurrent.ConcurrentHashMap<String, EmbyItem>()
 
     private fun authHeader(): String {
         val base = """MediaBrowser Client="${cfg.clientName}", Device="${cfg.deviceName}", DeviceId="${cfg.deviceId}", Version="${cfg.clientVersion}""""
@@ -111,6 +112,9 @@ class EmbyClient(
     }
 
     fun clearCache(namespace: String = "") {
+        if (namespace.isBlank() || namespace == "item") {
+            itemMemCache.clear()
+        }
         runCatching {
             if (namespace.isBlank()) {
                 cacheRoot.deleteRecursively()
@@ -314,11 +318,17 @@ class EmbyClient(
         clearCache("favorites")
     }
 
-    suspend fun getItem(itemId: String): EmbyItem {
+    fun getCachedItem(itemId: String): EmbyItem? {
+        itemMemCache[itemId]?.let { return it }
         val ttl = 7L * 24 * 3600 * 1000
-        readCache<EmbyItem>("item", itemId, ttl)?.let { return it }
+        return readCache<EmbyItem>("item", itemId, ttl)?.also { itemMemCache[itemId] = it }
+    }
+
+    suspend fun getItem(itemId: String): EmbyItem {
+        getCachedItem(itemId)?.let { return it }
         val raw = requestRaw("GET", "/Users/$userId/Items/$itemId")
         val res = json.decodeFromString<EmbyItem>(raw)
+        itemMemCache[itemId] = res
         writeCache("item", itemId, res)
         return res
     }

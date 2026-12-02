@@ -274,6 +274,14 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
 @Composable
 private fun LibraryPreviewHeader(vm: KageViewModel) {
     val client = vm.client
+    val getCachedPeople: ((EmbyItem) -> List<com.tosuite.kagetv.data.PersonRef>?)? = remember(client) {
+        client?.let { c ->
+            { target ->
+                val id = if (target.type == "Episode" && target.seriesId.isNotBlank()) target.seriesId else target.id
+                c.getCachedItem(id)?.people
+            }
+        }
+    }
     val loadPeople: (suspend (EmbyItem) -> List<com.tosuite.kagetv.data.PersonRef>)? = remember(client) {
         client?.let { c ->
             { target ->
@@ -288,6 +296,7 @@ private fun LibraryPreviewHeader(vm: KageViewModel) {
     FocusedItemPreviewBar(
         item = vm.focusedItem,
         loading = vm.loading,
+        getCachedPeople = getCachedPeople,
         loadPeople = loadPeople,
         personAvatarUrl = personAvatarUrl
     )
