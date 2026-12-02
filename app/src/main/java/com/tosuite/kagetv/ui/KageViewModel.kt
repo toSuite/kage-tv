@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
+import com.tosuite.kagetv.data.AiReviewResult
+import com.tosuite.kagetv.data.AiReviewService
 import com.tosuite.kagetv.data.AppConfig
 import com.tosuite.kagetv.data.ConfigStore
 import com.tosuite.kagetv.data.EmbyClient
@@ -95,6 +97,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConfigStore(application)
     private val playbackPrefs = PlaybackPrefsStore(application)
     private val searchHistory = SearchHistoryStore(application)
+    private val aiReviewService = AiReviewService(application)
 
     var cfg by mutableStateOf(store.load())
         private set
@@ -168,6 +171,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var personWorksPersonId by mutableStateOf("")
     private val personWorksStates = mutableMapOf<String, LocalCollectionUiState>()
     private var episodePlaybackJob: Job? = null
+    private var aiReviewJob: Job? = null
+    var detailAiReviewOpen by mutableStateOf(false)
+    var detailAiReviewLoading by mutableStateOf(false)
+    var detailAiReview by mutableStateOf<AiReviewResult?>(null)
+    var detailAiReviewError by mutableStateOf("")
     private var detailStickyPref: PlaybackTrackPref? = null
     private var detailUserOverrodeTracks: Boolean = false
 
@@ -406,6 +414,50 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         if (cfg.autoPlayNext == enabled) return
         cfg = cfg.copy(autoPlayNext = enabled)
         store.save(cfg)
+    }
+
+    fun setGeminiApiKey(rawKey: String) {
+        val clean = rawKey.trim()
+        if (cfg.geminiApiKey == clean) return
+        cfg = cfg.copy(geminiApiKey = clean)
+        store.save(cfg)
+    }
+
+    fun closeAiReview() {
+        aiReviewJob?.cancel()
+        detailAiReviewOpen = false
+        detailAiReviewLoading = false
+        detailAiReviewError = ""
+    }
+
+    fun openAiReview(item: EmbyItem, forceRefresh: Boolean = false) {
+        val key = cfg.geminiApiKey.trim()
+        if (key.isBlank()) return
+        val lang = I18n.currentLang()
+        aiReviewJob?.cancel()
+        detailAiReviewOpen = true
+        detailAiReviewError = ""
+        if (!forceRefresh) {
+            val cached = aiReviewService.getCached(item.id, lang)
+            if (cached != null) {
+                detailAiReview = cached
+                detailAiReviewLoading = false
+                return
+            }
+        }
+        detailAiReviewLoading = true
+        if (forceRefresh) detailAiReview = null
+        aiReviewJob = viewModelScope.launch {
+            runCatching {
+                aiReviewService.fetchReview(key, item, lang, forceRefresh)
+            }.onSuccess { res ->
+                detailAiReview = res
+                detailAiReviewError = ""
+            }.onFailure { e ->
+                detailAiReviewError = e.message ?: "Failed to fetch AI review"
+            }
+            detailAiReviewLoading = false
+        }
     }
 
     private fun dirSizeBytes(dir: File): Long {
@@ -739,6 +791,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadDetail(item: EmbyItem) {
         val c = client ?: return
         episodePlaybackJob?.cancel()
+        aiReviewJob?.cancel()
+        detailAiReviewOpen = false
+        detailAiReviewLoading = false
+        detailAiReview = null
+        detailAiReviewError = ""
         detailItem = item
         detailActiveEpisode = if (item.type == "Episode") item else null
         detailPlayback = null

@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.BuildConfig
@@ -61,12 +66,14 @@ fun SettingsScreen(vm: KageViewModel) {
     val scope = rememberCoroutineScope()
     val firstFocusRequester = remember { FocusRequester() }
     val langFocusRequester = remember { FocusRequester() }
+    val geminiKeyFocusRequester = remember { FocusRequester() }
     val metaCacheFocusRequester = remember { FocusRequester() }
     val imageCacheFocusRequester = remember { FocusRequester() }
     var focusRestored by remember(vm.langVersion) { mutableStateOf(false) }
     var versionTaps by remember { mutableIntStateOf(0) }
     var versionFocused by remember { mutableStateOf(false) }
     var confirmAction by remember { mutableStateOf<SettingsConfirmAction?>(null) }
+    var showGeminiKeyDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshCacheSizes()
@@ -173,6 +180,20 @@ fun SettingsScreen(vm: KageViewModel) {
                 )
             }
             item {
+                val rawKey = vm.cfg.geminiApiKey.trim()
+                val keyStatus = when {
+                    rawKey.isBlank() -> I18n.t("gemini_key_unset")
+                    rawKey.length > 10 -> "${rawKey.take(4)}…${rawKey.takeLast(4)}"
+                    else -> "••••"
+                }
+                TvChip(
+                    label = "${I18n.t("setting_gemini_key")}: $keyStatus",
+                    active = rawKey.isNotBlank(),
+                    onClick = { showGeminiKeyDialog = true },
+                    modifier = Modifier.focusRequester(geminiKeyFocusRequester)
+                )
+            }
+            item {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -266,6 +287,100 @@ fun SettingsScreen(vm: KageViewModel) {
                     dismissConfirm(pending)
                 }
             )
+        }
+
+        if (showGeminiKeyDialog) {
+            BackHandler(enabled = true) {
+                showGeminiKeyDialog = false
+                scope.launch { geminiKeyFocusRequester.requestFocusSafely() }
+            }
+            GeminiKeyOverlay(
+                initialKey = vm.cfg.geminiApiKey,
+                onDismiss = {
+                    showGeminiKeyDialog = false
+                    scope.launch { geminiKeyFocusRequester.requestFocusSafely() }
+                },
+                onSave = { newKey ->
+                    vm.setGeminiApiKey(newKey)
+                    showGeminiKeyDialog = false
+                    scope.launch { geminiKeyFocusRequester.requestFocusSafely() }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeminiKeyOverlay(
+    initialKey: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var text by remember(initialKey) { mutableStateOf(initialKey) }
+    val fieldFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        fieldFocusRequester.requestFocusSafely()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 460.dp, max = 600.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(KageColors.Surface)
+                .border(1.5.dp, KageColors.Border, RoundedCornerShape(14.dp))
+                .padding(horizontal = 28.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = I18n.t("setting_gemini_key"),
+                color = KageColors.Accent,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(I18n.t("gemini_key_hint"), color = KageColors.TextDim, fontSize = 13.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave(text) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = KageColors.Focus,
+                    unfocusedBorderColor = KageColors.Border,
+                    focusedTextColor = KageColors.Text,
+                    unfocusedTextColor = KageColors.Text,
+                    cursorColor = KageColors.Focus
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(fieldFocusRequester)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+            ) {
+                if (initialKey.isNotBlank()) {
+                    TvChip(
+                        label = I18n.t("clear_btn"),
+                        onClick = { onSave("") }
+                    )
+                }
+                TvChip(
+                    label = I18n.t("cancel_btn"),
+                    onClick = onDismiss
+                )
+                TvChip(
+                    label = I18n.t("save_btn"),
+                    active = true,
+                    onClick = { onSave(text) }
+                )
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ data class AppConfig(
     val autoPlayNext: Boolean = true,
     val heartbeatSec: Int = 10,
     val activeServer: String = "",
+    val geminiApiKey: String = "",
     val servers: List<ServerConfig> = emptyList()
 ) {
     fun currentServer(): ServerConfig? {

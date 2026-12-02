@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,15 +18,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -53,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.tosuite.kagetv.data.AiReviewResult
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
@@ -60,6 +67,7 @@ import com.tosuite.kagetv.data.formatAudioChipLabel
 import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.formatSourceChipLabel
 import com.tosuite.kagetv.data.formatSubtitleChipLabel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -73,7 +81,9 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         !item.isContainer() -> item
         else -> null
     }
+    val scope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
+    val aiReviewFocusRequester = remember { FocusRequester() }
     val collectionFocusRequester = remember { FocusRequester() }
     val expandedFirstPersonRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
@@ -163,6 +173,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
         LazyColumn(
             state = listState,
@@ -314,6 +325,14 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                 label = if (item.userData.isFavorite) "♥" else "♡",
                                 onClick = { vm.toggleFavorite(item) }
                             )
+
+                            if (vm.cfg.geminiApiKey.isNotBlank()) {
+                                TvChip(
+                                    label = I18n.t("ai_review_btn"),
+                                    onClick = { vm.openAiReview(item, forceRefresh = false) },
+                                    modifier = Modifier.focusRequester(aiReviewFocusRequester)
+                                )
+                            }
 
                             if (activeSrc != null && playback != null) {
                                 val srcCount = playback.mediaSources.size
@@ -509,6 +528,149 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (vm.detailAiReviewOpen) {
+        BackHandler(enabled = true) {
+            vm.closeAiReview()
+            scope.launch { aiReviewFocusRequester.requestFocusSafely() }
+        }
+        AiReviewOverlay(
+            itemTitle = item.displayTitle(),
+            loading = vm.detailAiReviewLoading,
+            review = vm.detailAiReview,
+            errorMsg = vm.detailAiReviewError,
+            onRefresh = { vm.openAiReview(item, forceRefresh = true) },
+            onClose = {
+                vm.closeAiReview()
+                scope.launch { aiReviewFocusRequester.requestFocusSafely() }
+            }
+        )
+    }
+    }
+}
+
+@Composable
+private fun AiReviewOverlay(
+    itemTitle: String,
+    loading: Boolean,
+    review: AiReviewResult?,
+    errorMsg: String,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit
+) {
+    val closeFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        closeFocusRequester.requestFocusSafely()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xB8000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 560.dp, max = 740.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(KageColors.Surface)
+                .border(1.5.dp, KageColors.Border, RoundedCornerShape(16.dp))
+                .padding(horizontal = 28.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${I18n.t("ai_review_title")} · $itemTitle",
+                    color = KageColors.Accent,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (review != null && !loading) {
+                    val badge = if (review.fromCache) I18n.t("ai_review_cached") else I18n.t("ai_review_live")
+                    Text(
+                        text = badge,
+                        color = KageColors.TextDim,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when {
+                    loading -> {
+                        Text(
+                            text = I18n.t("ai_review_loading"),
+                            color = KageColors.TextDim,
+                            fontSize = 15.sp
+                        )
+                    }
+                    errorMsg.isNotBlank() -> {
+                        Text(
+                            text = errorMsg,
+                            color = KageColors.Error,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    review != null -> {
+                        val lines = review.text.lines().map { it.trim() }.filter { it.isNotBlank() }
+                        lines.forEachIndexed { idx, line ->
+                            Text(
+                                text = line,
+                                color = if (idx == 0) KageColors.Focus else KageColors.Text,
+                                fontSize = 15.sp,
+                                fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                lineHeight = 22.sp
+                            )
+                        }
+                        if (review.sources.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${I18n.t("ai_review_live")}: ${review.sources.joinToString(" · ")}",
+                                color = KageColors.TextDim,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!loading) {
+                    TvChip(
+                        label = I18n.t("ai_review_refresh"),
+                        onClick = onRefresh
+                    )
+                }
+                TvChip(
+                    label = I18n.t("close_btn"),
+                    active = true,
+                    onClick = onClose,
+                    modifier = Modifier.focusRequester(closeFocusRequester)
+                )
             }
         }
     }
