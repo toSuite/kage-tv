@@ -286,8 +286,12 @@ class CoreLogicTest {
         // Chinese UI: keeps Japanese default audio (no zh audio), picks Simplified Chinese sub over Traditional & English
         assertEquals(0, defaultAudioIndex(animeSrc, "zh"))
         assertEquals(2, defaultSubtitleIndex(animeSrc, "zh"))
+        // Traditional Chinese UI: picks Traditional Chinese sub
+        assertEquals(1, defaultSubtitleIndex(animeSrc, "zh-TW"))
         // English UI: picks English sub
         assertEquals(0, defaultSubtitleIndex(animeSrc, "en"))
+        // Japanese UI: matches Japanese audio
+        assertEquals(0, defaultAudioIndex(animeSrc, "ja"))
 
         val bilingualMovie = MediaSource(
             id = "movie1",

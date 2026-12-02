@@ -78,8 +78,8 @@ fun buildTrackPref(
 private fun scoreAudioForLanguage(stream: MediaStream, preferredLang: String): Int {
     val lang = stream.language.lowercase()
     val text = "${stream.displayTitle} ${stream.title} $lang".lowercase()
-    val base = if (preferredLang == "zh") {
-        when {
+    val base = when (preferredLang) {
+        "zh" -> when {
             listOf("国语", "國語", "普通话", "普通話", "mandarin", "cmn", "zh-cn", "zh-hans").any { text.contains(it) } -> 300
             lang in setOf("chi", "zho", "zh") || listOf("中文", "chinese", "汉语", "華語").any { text.contains(it) } -> {
                 if (listOf("粤", "粵", "cantonese", "yue").any { text.contains(it) }) 180 else 250
@@ -87,11 +87,16 @@ private fun scoreAudioForLanguage(stream: MediaStream, preferredLang: String): I
             listOf("粤", "粵", "cantonese", "yue").any { text.contains(it) } -> 180
             else -> 0
         }
-    } else {
-        when {
-            lang in setOf("eng", "en") || text.contains("english") -> 250
+        "zh-TW" -> when {
+            listOf("國語", "国语", "台灣", "台湾", "mandarin", "cmn", "zh-tw", "zh-hant").any { text.contains(it) } -> 300
+            listOf("粵", "粤", "cantonese", "yue", "zh-hk").any { text.contains(it) } -> 240
+            lang in setOf("chi", "zho", "zh") || listOf("中文", "chinese", "華語", "汉语").any { text.contains(it) } -> 220
             else -> 0
         }
+        "ja" -> if (lang in setOf("jpn", "ja") || listOf("japanese", "日本", "日语", "日語").any { text.contains(it) }) 260 else 0
+        "es" -> if (lang in setOf("spa", "es") || listOf("spanish", "español", "espanol", "castellano", "latino").any { text.contains(it) }) 260 else 0
+        "de" -> if (lang in setOf("deu", "ger", "de") || listOf("german", "deutsch").any { text.contains(it) }) 260 else 0
+        else -> if (lang in setOf("eng", "en") || text.contains("english")) 250 else 0
     }
     if (base == 0) return 0
     return base + (if (stream.isDefault) 10 else 0)
@@ -100,15 +105,23 @@ private fun scoreAudioForLanguage(stream: MediaStream, preferredLang: String): I
 private fun scoreSubtitleForLanguage(stream: MediaStream, preferredLang: String): Int {
     val lang = stream.language.lowercase()
     val text = "${stream.displayTitle} ${stream.title} $lang".lowercase()
-    val base = if (preferredLang == "zh") {
-        when {
+    val base = when (preferredLang) {
+        "zh" -> when {
             listOf("简体", "简中", "简日", "简英", "简繁", "chs", "zh-cn", "zh-hans", "simplified", "gb").any { text.contains(it) } -> 300
             listOf("繁体", "繁體", "繁中", "繁日", "繁英", "cht", "zh-tw", "zh-hk", "zh-hant", "traditional", "big5", "粤", "粵").any { text.contains(it) } -> 180
             lang in setOf("chi", "zho", "zh", "cmn") || listOf("中文", "chinese", "双语", "雙語").any { text.contains(it) } -> 240
             else -> 0
         }
-    } else {
-        when {
+        "zh-TW" -> when {
+            listOf("繁體", "繁体", "繁中", "繁日", "繁英", "cht", "zh-tw", "zh-hk", "zh-hant", "traditional", "big5").any { text.contains(it) } -> 300
+            listOf("简体", "简中", "chs", "zh-cn", "zh-hans", "simplified").any { text.contains(it) } -> 180
+            lang in setOf("chi", "zho", "zh", "cmn") || listOf("中文", "chinese", "雙語", "双语").any { text.contains(it) } -> 240
+            else -> 0
+        }
+        "ja" -> if (lang in setOf("jpn", "ja") || listOf("japanese", "日本", "日文", "日语", "日語").any { text.contains(it) }) 260 else 0
+        "es" -> if (lang in setOf("spa", "es") || listOf("spanish", "español", "espanol", "castellano", "latino").any { text.contains(it) }) 260 else 0
+        "de" -> if (lang in setOf("deu", "ger", "de") || listOf("german", "deutsch").any { text.contains(it) }) 260 else 0
+        else -> when {
             lang in setOf("eng", "en") || text.contains("english") -> {
                 if (listOf("sdh", "cc", "forced").any { text.contains(it) }) 200 else 250
             }

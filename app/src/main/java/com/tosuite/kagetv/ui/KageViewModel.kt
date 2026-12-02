@@ -341,16 +341,14 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cycleLanguage() {
-        val base = pendingLanguage ?: cfg.language
-        val nextLang = when (base) {
-            "auto", "" -> "zh"
-            "zh" -> "en"
-            else -> "auto"
-        }
+        val opts = I18n.SUPPORTED_PREFS
+        val base = (pendingLanguage ?: cfg.language).ifBlank { "auto" }
+        val curIdx = opts.indexOf(base).coerceAtLeast(0)
+        val nextLang = opts[(curIdx + 1) % opts.size]
         settingsLastFocusKey = "lang"
         pendingLanguage = nextLang
         langSwitchJob?.cancel()
-        if (nextLang == cfg.language) {
+        if (nextLang == cfg.language.ifBlank { "auto" }) {
             pendingLanguage = null
             return
         }

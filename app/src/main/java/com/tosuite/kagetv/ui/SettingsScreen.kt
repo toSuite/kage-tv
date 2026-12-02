@@ -97,10 +97,12 @@ fun SettingsScreen(vm: KageViewModel) {
             Text(I18n.t("sec_general"), color = KageColors.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         item {
-            val shownLang = vm.pendingLanguage ?: vm.cfg.language
+            val opts = I18n.SUPPORTED_PREFS
+            val shownLang = (vm.pendingLanguage ?: vm.cfg.language).ifBlank { "auto" }
+            val langPos = opts.indexOf(shownLang).coerceAtLeast(0) + 1
             val pendingSuffix = if (vm.pendingLanguage != null) " …" else ""
             TvChip(
-                label = "${I18n.t("setting_lang")}: ${I18n.langDisplayName(shownLang)}$pendingSuffix",
+                label = "${I18n.t("setting_lang")} [$langPos/${opts.size}]: ${I18n.langDisplayName(shownLang)}$pendingSuffix",
                 onClick = { vm.cycleLanguage() },
                 modifier = Modifier.focusRequester(langFocusRequester)
             )

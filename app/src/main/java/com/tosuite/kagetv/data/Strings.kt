@@ -3,20 +3,43 @@ package com.tosuite.kagetv.data
 import java.util.Locale
 
 object I18n {
+    val SUPPORTED_PREFS = listOf("auto", "zh", "zh-TW", "en", "ja", "es", "de")
+
     private var lang: String = "en"
 
     fun init(pref: String) {
         lang = when (pref) {
-            "zh" -> "zh"
-            "en" -> "en"
-            else -> if (Locale.getDefault().language.startsWith("zh")) "zh" else "en"
+            "zh", "zh-TW", "en", "ja", "es", "de" -> pref
+            else -> detectSystemLang()
+        }
+    }
+
+    private fun detectSystemLang(): String {
+        val loc = Locale.getDefault()
+        val l = loc.language.lowercase()
+        val c = loc.country.uppercase()
+        val s = loc.script.lowercase()
+        return when {
+            l == "zh" && (c in setOf("TW", "HK", "MO") || s == "hant") -> "zh-TW"
+            l == "zh" -> "zh"
+            l == "ja" -> "ja"
+            l == "es" -> "es"
+            l == "de" -> "de"
+            else -> "en"
         }
     }
 
     fun currentLang(): String = lang
 
     fun t(key: String): String {
-        val dict = if (lang == "zh") zh else en
+        val dict = when (lang) {
+            "zh" -> zh
+            "zh-TW" -> zhTw
+            "ja" -> ja
+            "es" -> es
+            "de" -> de
+            else -> en
+        }
         return dict[key] ?: en[key] ?: key
     }
 
@@ -24,8 +47,19 @@ object I18n {
 
     fun langDisplayName(pref: String): String = when (pref) {
         "zh" -> "简体中文"
+        "zh-TW" -> "繁體中文"
         "en" -> "English"
-        else -> if (lang == "zh") "跟随系统 (Auto)" else "Auto (System)"
+        "ja" -> "日本語"
+        "es" -> "Español"
+        "de" -> "Deutsch"
+        else -> when (lang) {
+            "zh" -> "跟随系统 (Auto)"
+            "zh-TW" -> "跟隨系統 (Auto)"
+            "ja" -> "システムに従う (Auto)"
+            "es" -> "Sistema (Auto)"
+            "de" -> "System (Auto)"
+            else -> "Auto (System)"
+        }
     }
 
     private val zh = mapOf(
@@ -89,7 +123,7 @@ object I18n {
         "add_server" to "+ 添加新服务器",
         "active_tag" to " [当前]",
         "delete_btn" to "删除",
-        "setting_lang" to "界面语言 / Language",
+        "setting_lang" to "界面语言",
         "setting_autoplay" to "剧集播完自动连播下一集",
         "setting_clear_cache" to "清空本地缓存（元数据 + 海报）",
         "cache_cleared" to "缓存已清空",
@@ -110,6 +144,91 @@ object I18n {
         "hud_buffered" to "已缓冲 +%ds",
         "ep_count" to "%d集",
         "btn_pause" to "⏸ 暂停",
+        "btn_play_short" to "▶ 播放"
+    )
+
+    private val zhTw = mapOf(
+        "tab_home" to "首頁",
+        "tab_search" to "搜尋",
+        "tab_favorites" to "收藏",
+        "tab_settings" to "設定",
+        "sec_resume" to "繼續觀看",
+        "sec_libraries" to "媒體庫",
+        "sec_similar" to "類似推薦",
+        "sec_cast" to "演職員",
+        "cast_more" to "全部 (%d)",
+        "role_director" to "導演",
+        "sec_seasons" to "劇集選季",
+        "sec_episodes" to "分集列表",
+        "sec_collection" to "合輯內容",
+        "sort_date_added" to "加入時間",
+        "sort_year" to "上映年份",
+        "sort_rating" to "評分",
+        "sort_name" to "名稱",
+        "sort_random" to "隨機",
+        "year_all" to "全部年份",
+        "year_recent3" to "近3年",
+        "year_2020s" to "2020s",
+        "year_2010s" to "2010s",
+        "year_2000s" to "2000s",
+        "year_1990s" to "1990s",
+        "year_pre1990" to "≤1989",
+        "genre_all" to "全部類型",
+        "view_grid" to "海報牆",
+        "view_list" to "列表",
+        "btn_play" to "▶ 立即播放",
+        "btn_resume" to "▶ 繼續播放",
+        "btn_fav_on" to "♥ 已收藏",
+        "btn_fav_off" to "♡ 收藏",
+        "lbl_source" to "片源",
+        "lbl_audio" to "音軌",
+        "lbl_subtitle" to "字幕",
+        "default_track" to "預設",
+        "none_track" to "無",
+        "sub_off" to "關閉",
+        "tag_external" to "[外掛]",
+        "login_title" to "連線 Emby / Jellyfin 伺服器",
+        "login_url" to "伺服器位址 (如 https://emby.example.com)",
+        "login_user" to "使用者名稱",
+        "login_pass" to "密碼",
+        "login_alias" to "別名（選填）",
+        "login_ua" to "自訂 User-Agent（選填，留空使用預設）",
+        "login_submit" to "登入並儲存",
+        "login_cancel" to "返回",
+        "search_hint" to "輸入關鍵字後按確認搜尋",
+        "search_btn" to "搜尋",
+        "search_more" to "全部 (%d)",
+        "search_delete" to "刪除紀錄",
+        "empty" to "暫無內容",
+        "loading" to "載入中...",
+        "settings_title" to "設定",
+        "sec_servers" to "伺服器管理",
+        "sec_general" to "一般設定",
+        "sec_about" to "關於",
+        "add_server" to "+ 新增伺服器",
+        "active_tag" to " [目前]",
+        "delete_btn" to "刪除",
+        "setting_lang" to "介面語言",
+        "setting_autoplay" to "播畢自動連播下一集",
+        "setting_clear_cache" to "清除本機快取（中繼資料 + 海報）",
+        "cache_cleared" to "快取已清除",
+        "on" to "開啟",
+        "off" to "關閉",
+        "version_label" to "版本",
+        "github_label" to "GitHub",
+        "next_up_title" to "即將播放下一集",
+        "next_up_countdown" to "%d 秒後自動連播",
+        "next_up_remaining" to "剩餘 %d 秒",
+        "next_up_ended" to "本集已播放完畢",
+        "next_up_play_now" to "▶ 下一集",
+        "next_up_binge" to "∞ 連續播放",
+        "next_up_cancel" to "✕ 退出",
+        "back_press_again_exit" to "再按一次返回鍵退出播放",
+        "player_hint" to "←/→ 快轉倒轉  •  ↑/↓ 呼出控制列 / 切換音軌字幕  •  OK 暫停/確認  •  Back 隱藏/退出",
+        "hud_buffering" to "緩衝中",
+        "hud_buffered" to "已緩衝 +%ds",
+        "ep_count" to "%d集",
+        "btn_pause" to "⏸ 暫停",
         "btn_play_short" to "▶ 播放"
     )
 
@@ -174,7 +293,7 @@ object I18n {
         "add_server" to "+ Add Server",
         "active_tag" to " [Active]",
         "delete_btn" to "Delete",
-        "setting_lang" to "Language / 语言",
+        "setting_lang" to "Language",
         "setting_autoplay" to "Auto-Play Next Episode",
         "setting_clear_cache" to "Clear Local Cache (API + Posters)",
         "cache_cleared" to "Cache cleared",
@@ -194,6 +313,261 @@ object I18n {
         "hud_buffering" to "Buffering",
         "hud_buffered" to "Buffered +%ds",
         "ep_count" to "%d eps",
+        "btn_pause" to "⏸ Pause",
+        "btn_play_short" to "▶ Play"
+    )
+
+    private val ja = mapOf(
+        "tab_home" to "ホーム",
+        "tab_search" to "検索",
+        "tab_favorites" to "お気に入り",
+        "tab_settings" to "設定",
+        "sec_resume" to "視聴を続ける",
+        "sec_libraries" to "ライブラリ",
+        "sec_similar" to "関連作品",
+        "sec_cast" to "キャスト・スタッフ",
+        "cast_more" to "すべて (%d)",
+        "role_director" to "監督",
+        "sec_seasons" to "シーズン",
+        "sec_episodes" to "エピソード",
+        "sec_collection" to "コレクション",
+        "sort_date_added" to "追加日",
+        "sort_year" to "公開年",
+        "sort_rating" to "評価",
+        "sort_name" to "タイトル",
+        "sort_random" to "ランダム",
+        "year_all" to "すべて",
+        "year_recent3" to "直近3年",
+        "year_2020s" to "2020年代",
+        "year_2010s" to "2010年代",
+        "year_2000s" to "2000年代",
+        "year_1990s" to "1990年代",
+        "year_pre1990" to "≤1989",
+        "genre_all" to "全ジャンル",
+        "view_grid" to "グリッド",
+        "view_list" to "リスト",
+        "btn_play" to "▶ 再生",
+        "btn_resume" to "▶ 続きから再生",
+        "btn_fav_on" to "♥ お気に入り済",
+        "btn_fav_off" to "♡ お気に入り",
+        "lbl_source" to "ソース",
+        "lbl_audio" to "音声",
+        "lbl_subtitle" to "字幕",
+        "default_track" to "既定",
+        "none_track" to "なし",
+        "sub_off" to "オフ",
+        "tag_external" to "[外部]",
+        "login_title" to "Emby / Jellyfin サーバーに接続",
+        "login_url" to "サーバー URL (例: https://emby.example.com)",
+        "login_user" to "ユーザー名",
+        "login_pass" to "パスワード",
+        "login_alias" to "表示名（任意）",
+        "login_ua" to "カスタム User-Agent（任意）",
+        "login_submit" to "ログインして保存",
+        "login_cancel" to "戻る",
+        "search_hint" to "キーワードを入力して検索",
+        "search_btn" to "検索",
+        "search_more" to "すべて (%d)",
+        "search_delete" to "削除",
+        "empty" to "コンテンツがありません",
+        "loading" to "読み込み中...",
+        "settings_title" to "設定",
+        "sec_servers" to "サーバー管理",
+        "sec_general" to "一般設定",
+        "sec_about" to "このアプリについて",
+        "add_server" to "+ サーバーを追加",
+        "active_tag" to " [使用中]",
+        "delete_btn" to "削除",
+        "setting_lang" to "表示言語",
+        "setting_autoplay" to "次のエピソードを自動再生",
+        "setting_clear_cache" to "ローカルキャッシュを削除",
+        "cache_cleared" to "キャッシュを削除しました",
+        "on" to "オン",
+        "off" to "オフ",
+        "version_label" to "バージョン",
+        "github_label" to "GitHub",
+        "next_up_title" to "次のエピソード",
+        "next_up_countdown" to "%d 秒後に自動再生",
+        "next_up_remaining" to "残り %d 秒",
+        "next_up_ended" to "再生が終了しました",
+        "next_up_play_now" to "▶ 次へ",
+        "next_up_binge" to "∞ 連続再生",
+        "next_up_cancel" to "✕ 終了",
+        "back_press_again_exit" to "もう一度戻るを押して終了",
+        "player_hint" to "←/→ シーク  •  ↑/↓ HUD表示 / 音声・字幕切替  •  OK 一時停止/決定  •  Back 閉じる/終了",
+        "hud_buffering" to "バッファ中",
+        "hud_buffered" to "バッファ +%ds",
+        "ep_count" to "%d話",
+        "btn_pause" to "⏸ 一時停止",
+        "btn_play_short" to "▶ 再生"
+    )
+
+    private val es = mapOf(
+        "tab_home" to "Inicio",
+        "tab_search" to "Buscar",
+        "tab_favorites" to "Favoritos",
+        "tab_settings" to "Ajustes",
+        "sec_resume" to "Seguir viendo",
+        "sec_libraries" to "Bibliotecas",
+        "sec_similar" to "Similares",
+        "sec_cast" to "Reparto y equipo",
+        "cast_more" to "Todos (%d)",
+        "role_director" to "Director",
+        "sec_seasons" to "Temporadas",
+        "sec_episodes" to "Episodios",
+        "sec_collection" to "Colección",
+        "sort_date_added" to "Añadido",
+        "sort_year" to "Año",
+        "sort_rating" to "Nota",
+        "sort_name" to "Título",
+        "sort_random" to "Aleatorio",
+        "year_all" to "Todos",
+        "year_recent3" to "Últ. 3a",
+        "year_2020s" to "2020s",
+        "year_2010s" to "2010s",
+        "year_2000s" to "2000s",
+        "year_1990s" to "1990s",
+        "year_pre1990" to "≤1989",
+        "genre_all" to "Géneros",
+        "view_grid" to "Cuadrícula",
+        "view_list" to "Lista",
+        "btn_play" to "▶ Reproducir",
+        "btn_resume" to "▶ Continuar",
+        "btn_fav_on" to "♥ Favorito",
+        "btn_fav_off" to "♡ Favorito",
+        "lbl_source" to "Fuente",
+        "lbl_audio" to "Audio",
+        "lbl_subtitle" to "Subtítulos",
+        "default_track" to "Predet.",
+        "none_track" to "Ninguno",
+        "sub_off" to "Desactivados",
+        "tag_external" to "[Ext]",
+        "login_title" to "Conectar servidor Emby / Jellyfin",
+        "login_url" to "URL del servidor (ej. https://emby.example.com)",
+        "login_user" to "Usuario",
+        "login_pass" to "Contraseña",
+        "login_alias" to "Alias (Opcional)",
+        "login_ua" to "User-Agent personalizado (Opcional)",
+        "login_submit" to "Iniciar sesión y guardar",
+        "login_cancel" to "Volver",
+        "search_hint" to "Escribe y pulsa Buscar",
+        "search_btn" to "Buscar",
+        "search_more" to "Todos (%d)",
+        "search_delete" to "Eliminar",
+        "empty" to "No hay contenido",
+        "loading" to "Cargando...",
+        "settings_title" to "Ajustes",
+        "sec_servers" to "Servidores",
+        "sec_general" to "General",
+        "sec_about" to "Acerca de",
+        "add_server" to "+ Añadir servidor",
+        "active_tag" to " [Activo]",
+        "delete_btn" to "Eliminar",
+        "setting_lang" to "Idioma",
+        "setting_autoplay" to "Reproducir siguiente episodio",
+        "setting_clear_cache" to "Borrar caché local (API + Carátulas)",
+        "cache_cleared" to "Caché borrada",
+        "on" to "Activado",
+        "off" to "Desactivado",
+        "version_label" to "Versión",
+        "github_label" to "GitHub",
+        "next_up_title" to "Siguiente episodio",
+        "next_up_countdown" to "Reproduciendo en %ds",
+        "next_up_remaining" to "Quedan %ds",
+        "next_up_ended" to "Episodio finalizado",
+        "next_up_play_now" to "▶ Siguiente",
+        "next_up_binge" to "∞ Auto-reproducir",
+        "next_up_cancel" to "✕ Salir",
+        "back_press_again_exit" to "Pulsa Atrás de nuevo para salir",
+        "player_hint" to "←/→ Buscar  •  ↑/↓ Abrir barra / Cambiar pistas  •  OK Pausa  •  Atrás Ocultar/Salir",
+        "hud_buffering" to "Cargando",
+        "hud_buffered" to "Búfer +%ds",
+        "ep_count" to "%d eps",
+        "btn_pause" to "⏸ Pausa",
+        "btn_play_short" to "▶ Reproducir"
+    )
+
+    private val de = mapOf(
+        "tab_home" to "Start",
+        "tab_search" to "Suche",
+        "tab_favorites" to "Favoriten",
+        "tab_settings" to "Einstellungen",
+        "sec_resume" to "Weiterschauen",
+        "sec_libraries" to "Mediatheken",
+        "sec_similar" to "Ähnliche Titel",
+        "sec_cast" to "Besetzung & Crew",
+        "cast_more" to "Alle (%d)",
+        "role_director" to "Regie",
+        "sec_seasons" to "Staffeln",
+        "sec_episodes" to "Episoden",
+        "sec_collection" to "Sammlung",
+        "sort_date_added" to "Hinzugefügt",
+        "sort_year" to "Jahr",
+        "sort_rating" to "Bewertung",
+        "sort_name" to "Titel",
+        "sort_random" to "Zufällig",
+        "year_all" to "Alle Jahre",
+        "year_recent3" to "Letzte 3J",
+        "year_2020s" to "2020er",
+        "year_2010s" to "2010er",
+        "year_2000s" to "2000er",
+        "year_1990s" to "1990er",
+        "year_pre1990" to "≤1989",
+        "genre_all" to "Alle Genres",
+        "view_grid" to "Raster",
+        "view_list" to "Liste",
+        "btn_play" to "▶ Abspielen",
+        "btn_resume" to "▶ Fortsetzen",
+        "btn_fav_on" to "♥ Favorit",
+        "btn_fav_off" to "♡ Favorit",
+        "lbl_source" to "Quelle",
+        "lbl_audio" to "Audio",
+        "lbl_subtitle" to "Untertitel",
+        "default_track" to "Standard",
+        "none_track" to "Keine",
+        "sub_off" to "Aus",
+        "tag_external" to "[Ext]",
+        "login_title" to "Emby / Jellyfin Server verbinden",
+        "login_url" to "Server-URL (z. B. https://emby.example.com)",
+        "login_user" to "Benutzername",
+        "login_pass" to "Passwort",
+        "login_alias" to "Alias (Optional)",
+        "login_ua" to "Benutzerdefinierter User-Agent (Optional)",
+        "login_submit" to "Anmelden & Speichern",
+        "login_cancel" to "Zurück",
+        "search_hint" to "Suchbegriff eingeben",
+        "search_btn" to "Suchen",
+        "search_more" to "Alle (%d)",
+        "search_delete" to "Löschen",
+        "empty" to "Noch keine Einträge",
+        "loading" to "Lädt...",
+        "settings_title" to "Einstellungen",
+        "sec_servers" to "Server",
+        "sec_general" to "Allgemein",
+        "sec_about" to "Über",
+        "add_server" to "+ Server hinzufügen",
+        "active_tag" to " [Aktiv]",
+        "delete_btn" to "Löschen",
+        "setting_lang" to "Sprache",
+        "setting_autoplay" to "Nächste Episode automatisch abspielen",
+        "setting_clear_cache" to "Lokalen Cache leeren (API + Poster)",
+        "cache_cleared" to "Cache geleert",
+        "on" to "An",
+        "off" to "Aus",
+        "version_label" to "Version",
+        "github_label" to "GitHub",
+        "next_up_title" to "Nächste Episode",
+        "next_up_countdown" to "Startet in %ds",
+        "next_up_remaining" to "Noch %ds",
+        "next_up_ended" to "Episode beendet",
+        "next_up_play_now" to "▶ Weiter",
+        "next_up_binge" to "∞ Auto-Play",
+        "next_up_cancel" to "✕ Beenden",
+        "back_press_again_exit" to "Erneut Zurück drücken zum Beenden",
+        "player_hint" to "←/→ Spulen  •  ↑/↓ Menü / Spuren wechseln  •  OK Pause  •  Zurück Ausblenden/Beenden",
+        "hud_buffering" to "Puffert",
+        "hud_buffered" to "Gepuffert +%ds",
+        "ep_count" to "%d Folgen",
         "btn_pause" to "⏸ Pause",
         "btn_play_short" to "▶ Play"
     )
