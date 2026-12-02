@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -879,14 +880,23 @@ fun FocusedItemPreviewBar(
                     }
                 }
             }
-            Text(
-                text = item.overview.replace('\n', ' ').ifBlank { " " },
-                color = KageColors.TextDim,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
+            key(item.id) {
+                Text(
+                    text = item.overview.replace('\n', ' ').ifBlank { " " },
+                    color = KageColors.TextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 250,
+                            repeatDelayMillis = 1500,
+                            velocity = 24.dp
+                        )
+                )
+            }
         } else {
             Box(
                 modifier = Modifier
