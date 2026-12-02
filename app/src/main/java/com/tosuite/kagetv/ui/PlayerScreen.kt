@@ -47,17 +47,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.text.CuesWithTiming
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.PlayerView
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.MediaSource
@@ -157,8 +162,33 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
+        // Fault-tolerant subtitle parser wrapper: skips malformed ASS/SRT/PGS cues
+        // instead of crashing MKV extraction and killing video playback.
+        val defaultSubFactory = DefaultSubtitleParserFactory()
+        val safeSubFactory = object : SubtitleParser.Factory {
+            override fun supportsFormat(format: Format): Boolean = defaultSubFactory.supportsFormat(format)
+            override fun getCueReplacementBehavior(format: Format): Int = defaultSubFactory.getCueReplacementBehavior(format)
+            override fun create(format: Format): SubtitleParser {
+                val delegate = defaultSubFactory.create(format)
+                return object : SubtitleParser {
+                    override fun getCueReplacementBehavior(): Int = delegate.cueReplacementBehavior
+                    override fun parse(
+                        data: ByteArray,
+                        offset: Int,
+                        length: Int,
+                        outputOptions: SubtitleParser.OutputOptions,
+                        output: Consumer<CuesWithTiming>
+                    ) {
+                        runCatching { delegate.parse(data, offset, length, outputOptions, output) }
+                    }
+                    override fun reset() {
+                        runCatching { delegate.reset() }
+                    }
+                }
+            }
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-            .experimentalParseSubtitlesDuringExtraction(false)
+            .setSubtitleParserFactory(safeSubFactory)
 
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
