@@ -50,7 +50,8 @@ sealed interface Screen {
         val streamUrl: String,
         val embeddedAudioOrdinal: Int, // >= 0 selects Nth embedded audio track
         val embeddedSubOrdinal: Int,   // >= 0 selects Nth embedded subtitle, -2 = off, -1 = default/external
-        val externalSubUrl: String?
+        val externalSubUrl: String?,
+        val startFromBeginning: Boolean = false
     ) : Screen
 }
 
@@ -672,7 +673,11 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailSubIdx = defaultSubtitleIndex(src)
     }
 
-    fun startPlayback(item: EmbyItem, useSelectedTracks: Boolean = false) {
+    fun startPlayback(
+        item: EmbyItem,
+        useSelectedTracks: Boolean = false,
+        startFromBeginning: Boolean = false
+    ) {
         val c = client ?: return
         viewModelScope.launch {
             loading = true
@@ -717,7 +722,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         streamUrl = streamUrl,
                         embeddedAudioOrdinal = resolved.embeddedAudioOrdinal,
                         embeddedSubOrdinal = resolved.embeddedSubOrdinal,
-                        externalSubUrl = extSubUrl
+                        externalSubUrl = extSubUrl,
+                        startFromBeginning = startFromBeginning
                     )
                 )
             }.onFailure { e ->

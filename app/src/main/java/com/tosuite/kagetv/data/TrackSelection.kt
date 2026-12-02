@@ -273,6 +273,18 @@ fun formatSubtitleChipLabel(source: MediaSource, subIdx: Int, suffix: String = "
     }
 }
 
+fun formatResumeTime(posSec: Long): String {
+    val safe = posSec.coerceAtLeast(0L)
+    val h = safe / 3600L
+    val m = (safe % 3600L) / 60L
+    val s = safe % 60L
+    return if (h > 0L) {
+        String.format("%02d:%02d:%02d", h, m, s)
+    } else {
+        String.format("%02d:%02d", m, s)
+    }
+}
+
 fun filterAndSortWorks(
     works: List<EmbyItem>,
     sortIdx: Int,

@@ -157,7 +157,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
                 }
-                val startMs = args.item.userData.playbackPositionTicks / 10_000L
+                val startMs = if (args.startFromBeginning) 0L else args.item.userData.playbackPositionTicks / 10_000L
                 if (startMs > 5_000L) {
                     seekTo(startMs)
                 }

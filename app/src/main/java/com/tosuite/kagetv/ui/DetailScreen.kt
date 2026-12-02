@@ -3,9 +3,11 @@ package com.tosuite.kagetv.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,6 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +54,7 @@ import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
 import com.tosuite.kagetv.data.formatAudioChipLabel
+import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.formatSourceChipLabel
 import com.tosuite.kagetv.data.formatSubtitleChipLabel
 
@@ -246,28 +256,34 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         ) {
                             if (playableTarget != null) {
                                 val posSec = playableTarget.userData.playbackPositionTicks / TICKS_PER_SECOND
-                                val playLabel = if (isSeries) {
-                                    val epCode = if (playableTarget.parentIndexNumber > 0 || playableTarget.indexNumber > 0) {
+                                val epCode = if (isSeries) {
+                                    if (playableTarget.parentIndexNumber > 0 || playableTarget.indexNumber > 0) {
                                         String.format("S%02dE%02d", playableTarget.parentIndexNumber, playableTarget.indexNumber)
                                     } else playableTarget.shortTitle()
-                                    if (posSec >= 5L) {
-                                        String.format("▶ %s %d:%02d", epCode, posSec / 3600L, (posSec % 3600L) / 60L)
-                                    } else {
-                                        "▶ $epCode"
-                                    }
+                                } else ""
+
+                                if (posSec >= 5L) {
+                                    val timeText = formatResumeTime(posSec)
+                                    val resumeLabel = if (epCode.isNotBlank()) "$epCode $timeText" else timeText
+                                    SplitResumePillButton(
+                                        resumeLabel = resumeLabel,
+                                        resumeFocusRequester = playFocusRequester,
+                                        onResume = {
+                                            vm.startPlayback(playableTarget, useSelectedTracks = true, startFromBeginning = false)
+                                        },
+                                        onPlayFromStart = {
+                                            vm.startPlayback(playableTarget, useSelectedTracks = true, startFromBeginning = true)
+                                        }
+                                    )
                                 } else {
-                                    if (posSec >= 5L) {
-                                        String.format("▶ %d:%02d", posSec / 3600L, (posSec % 3600L) / 60L)
-                                    } else {
-                                        I18n.t("btn_play")
-                                    }
+                                    val playLabel = if (epCode.isNotBlank()) "▶ $epCode" else I18n.t("btn_play")
+                                    TvChip(
+                                        label = playLabel,
+                                        active = true,
+                                        onClick = { vm.startPlayback(playableTarget, useSelectedTracks = true) },
+                                        modifier = Modifier.focusRequester(playFocusRequester)
+                                    )
                                 }
-                                TvChip(
-                                    label = playLabel,
-                                    active = true,
-                                    onClick = { vm.startPlayback(playableTarget, useSelectedTracks = true) },
-                                    modifier = Modifier.focusRequester(playFocusRequester)
-                                )
                             }
 
                             TvChip(
@@ -429,6 +445,80 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SplitResumePillButton(
+    resumeLabel: String,
+    resumeFocusRequester: FocusRequester,
+    onResume: () -> Unit,
+    onPlayFromStart: () -> Unit
+) {
+    var leftFocused by remember { mutableStateOf(false) }
+    var rightFocused by remember { mutableStateOf(false) }
+
+    val leftShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 3.dp, bottomEnd = 3.dp)
+    val rightShape = RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 20.dp, bottomEnd = 20.dp)
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left half: Pause + Play icon + [epCode] [hh:]mm:ss (Resume)
+        Row(
+            modifier = Modifier
+                .focusRequester(resumeFocusRequester)
+                .clip(leftShape)
+                .background(if (leftFocused) KageColors.Focus else KageColors.Primary)
+                .border(if (leftFocused) 2.dp else 1.dp, if (leftFocused) Color.White else KageColors.Border, leftShape)
+                .onFocusChanged { leftFocused = it.isFocused }
+                .clickable(onClick = onResume)
+                .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = null,
+                    tint = KageColors.OnFocus,
+                    modifier = Modifier.size(15.dp)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = KageColors.OnFocus,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Text(
+                text = resumeLabel,
+                color = KageColors.OnFocus,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+
+        // Right half: Play icon only (Play from beginning)
+        Box(
+            modifier = Modifier
+                .clip(rightShape)
+                .background(if (rightFocused) KageColors.Focus else KageColors.Surface)
+                .border(if (rightFocused) 2.dp else 1.dp, if (rightFocused) Color.White else KageColors.Border, rightShape)
+                .onFocusChanged { rightFocused = it.isFocused }
+                .clickable(onClick = onPlayFromStart)
+                .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = I18n.t("btn_play"),
+                tint = if (rightFocused) KageColors.OnFocus else KageColors.Text,
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }

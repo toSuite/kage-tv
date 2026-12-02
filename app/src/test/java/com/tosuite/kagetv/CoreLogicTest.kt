@@ -12,6 +12,7 @@ import com.tosuite.kagetv.data.buildYearPresets
 import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.filterAndSortWorks
+import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.resolveTrackSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -169,5 +170,12 @@ class CoreLogicTest {
         val prefOff = buildTrackPref(ep1Sources, sourceIdx = 1, audioIdx = 1, subIdx = 2)
         val followOff = applyTrackPref(ep2Sources, prefOff)
         assertEquals(2, followOff.subIdx) // subs.size == 2 -> Off
+    }
+
+    @Test
+    fun formatResumeTime_formatsOptionalHoursAndTwoDigitParts() {
+        assertEquals("00:05", formatResumeTime(5L))
+        assertEquals("42:05", formatResumeTime(42L * 60L + 5L))
+        assertEquals("01:02:03", formatResumeTime(3600L + 2L * 60L + 3L))
     }
 }
