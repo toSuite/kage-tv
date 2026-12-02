@@ -111,6 +111,12 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         }
     }
 
+    val allPeople = remember(item.id, item.people) {
+        val directors = item.people.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+        val others = item.people.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+        (directors + others).distinctBy { it.id }
+    }
+
     CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
         LazyColumn(
             state = listState,
@@ -375,11 +381,6 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
             }
 
             // Cast & Crew (default 6 avatars + "All (N)" expand card)
-            val allPeople = remember(item.id, item.people) {
-                val directors = item.people.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
-                val others = item.people.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
-                (directors + others).distinctBy { it.id }
-            }
             if (allPeople.isNotEmpty()) {
                 item {
                     var showAllCast by remember(item.id) { mutableStateOf(false) }
