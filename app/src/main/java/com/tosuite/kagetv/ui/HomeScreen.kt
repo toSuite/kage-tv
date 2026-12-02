@@ -48,29 +48,30 @@ import com.tosuite.kagetv.data.I18n
 fun HomeScreen(vm: KageViewModel) {
     val client = vm.client ?: return
     val activeServer = vm.cfg.currentServer()?.displayName().orEmpty()
+    val ui = vm.homeUiState
     val resumeRowState = rememberLazyListState(
-        initialFirstVisibleItemIndex = vm.homeResumeScrollIndex,
-        initialFirstVisibleItemScrollOffset = vm.homeResumeScrollOffset
+        initialFirstVisibleItemIndex = ui.resumeScrollIndex,
+        initialFirstVisibleItemScrollOffset = ui.resumeScrollOffset
     )
     val libRowState = rememberLazyListState(
-        initialFirstVisibleItemIndex = vm.homeLibScrollIndex,
-        initialFirstVisibleItemScrollOffset = vm.homeLibScrollOffset
+        initialFirstVisibleItemIndex = ui.libScrollIndex,
+        initialFirstVisibleItemScrollOffset = ui.libScrollOffset
     )
     val restoreFocusRequester = remember { FocusRequester() }
     var focusRestored by remember { mutableStateOf(false) }
 
     val savedKeyValid = when {
-        vm.homeLastFocusKey in listOf("tab:search", "tab:favorites", "tab:settings") -> true
-        vm.homeLastFocusKey.startsWith("server:") ->
-            vm.cfg.servers.any { "server:${it.displayName()}" == vm.homeLastFocusKey }
-        vm.homeLastFocusKey.startsWith("resume:") ->
-            vm.resumeItems.any { "resume:${it.id}" == vm.homeLastFocusKey }
-        vm.homeLastFocusKey.startsWith("lib:") ->
-            vm.libraries.any { "lib:${it.id}" == vm.homeLastFocusKey }
+        ui.lastFocusKey in listOf("tab:search", "tab:favorites", "tab:settings") -> true
+        ui.lastFocusKey.startsWith("server:") ->
+            vm.cfg.servers.any { "server:${it.displayName()}" == ui.lastFocusKey }
+        ui.lastFocusKey.startsWith("resume:") ->
+            vm.resumeItems.any { "resume:${it.id}" == ui.lastFocusKey }
+        ui.lastFocusKey.startsWith("lib:") ->
+            vm.libraries.any { "lib:${it.id}" == ui.lastFocusKey }
         else -> false
     }
     val targetFocusKey = when {
-        savedKeyValid -> vm.homeLastFocusKey
+        savedKeyValid -> ui.lastFocusKey
         vm.resumeItems.isNotEmpty() -> "resume:${vm.resumeItems.first().id}"
         vm.libraries.isNotEmpty() -> "lib:${vm.libraries.first().id}"
         vm.cfg.servers.isNotEmpty() -> "server:${activeServer.ifBlank { vm.cfg.servers.first().displayName() }}"
@@ -86,11 +87,13 @@ fun HomeScreen(vm: KageViewModel) {
     }
 
     fun saveHomeState(focusKey: String) {
-        vm.homeLastFocusKey = focusKey
-        vm.homeResumeScrollIndex = resumeRowState.firstVisibleItemIndex
-        vm.homeResumeScrollOffset = resumeRowState.firstVisibleItemScrollOffset
-        vm.homeLibScrollIndex = libRowState.firstVisibleItemIndex
-        vm.homeLibScrollOffset = libRowState.firstVisibleItemScrollOffset
+        vm.homeUiState = HomeUiState(
+            lastFocusKey = focusKey,
+            resumeScrollIndex = resumeRowState.firstVisibleItemIndex,
+            resumeScrollOffset = resumeRowState.firstVisibleItemScrollOffset,
+            libScrollIndex = libRowState.firstVisibleItemIndex,
+            libScrollOffset = libRowState.firstVisibleItemScrollOffset
+        )
     }
 
     Column(

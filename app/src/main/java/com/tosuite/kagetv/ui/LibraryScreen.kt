@@ -128,52 +128,7 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         Spacer(Modifier.height(10.dp))
 
         // Quiet 2-line focused preview bar (zero heavy backdrop loading)
-        val preview = vm.focusedItem
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(KageColors.SurfaceAlt)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            if (preview != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = preview.displayTitle(),
-                        color = KageColors.Text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    val rating = preview.ratingText()
-                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
-                    if (preview.type == "Series" && preview.recursiveItemCount > 0) {
-                        Text(I18n.tf("ep_count", preview.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
-                    }
-                    val mins = preview.durationMinutes()
-                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
-                    if (preview.genres.isNotEmpty()) {
-                        Text(preview.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
-                    }
-                }
-                Text(
-                    text = preview.overview.replace('\n', ' ').ifBlank { " " },
-                    color = KageColors.TextDim,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                Text(
-                    text = if (vm.loading) I18n.t("loading") else I18n.t("empty"),
-                    color = KageColors.TextDim,
-                    fontSize = 13.sp
-                )
-                Text(" ", fontSize = 12.sp)
-            }
-        }
+        FocusedItemPreviewBar(item = vm.focusedItem, loading = vm.loading)
 
         Spacer(Modifier.height(12.dp))
 

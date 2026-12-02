@@ -20,6 +20,9 @@ import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.PlaybackInfoResponse
 import com.tosuite.kagetv.data.ServerConfig
 import com.tosuite.kagetv.data.YEAR_PRESETS
+import com.tosuite.kagetv.data.defaultAudioIndex
+import com.tosuite.kagetv.data.defaultSubtitleIndex
+import com.tosuite.kagetv.data.resolveTrackSelection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,20 @@ sealed interface Screen {
         val externalSubUrl: String?
     ) : Screen
 }
+
+data class ScrollFocusState(
+    val focusedId: String? = null,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0
+)
+
+data class HomeUiState(
+    val lastFocusKey: String = "",
+    val resumeScrollIndex: Int = 0,
+    val resumeScrollOffset: Int = 0,
+    val libScrollIndex: Int = 0,
+    val libScrollOffset: Int = 0
+)
 
 data class PersonWorksUiState(
     val sortIdx: Int = 0,
@@ -78,11 +95,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     // Home state
     var resumeItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var libraries by mutableStateOf<List<EmbyItem>>(emptyList())
-    var homeLastFocusKey by mutableStateOf("")
-    var homeResumeScrollIndex by mutableStateOf(0)
-    var homeResumeScrollOffset by mutableStateOf(0)
-    var homeLibScrollIndex by mutableStateOf(0)
-    var homeLibScrollOffset by mutableStateOf(0)
+    var homeUiState by mutableStateOf(HomeUiState())
 
     // Library state
     var libraryItems by mutableStateOf<List<EmbyItem>>(emptyList())
@@ -97,13 +110,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     // Search & Favorites
     var searchQuery by mutableStateOf("")
     var searchResults by mutableStateOf<List<EmbyItem>>(emptyList())
-    var searchFocusedId by mutableStateOf<String?>(null)
-    var searchScrollIndex by mutableStateOf(0)
-    var searchScrollOffset by mutableStateOf(0)
+    var searchUiState by mutableStateOf(ScrollFocusState())
     var favoriteItems by mutableStateOf<List<EmbyItem>>(emptyList())
-    var favoritesFocusedId by mutableStateOf<String?>(null)
-    var favoritesScrollIndex by mutableStateOf(0)
-    var favoritesScrollOffset by mutableStateOf(0)
+    var favoritesUiState by mutableStateOf(ScrollFocusState())
 
     // Detail state
     var detailItem by mutableStateOf<EmbyItem?>(null)
@@ -243,17 +252,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         resumeItems = emptyList()
         libraries = emptyList()
         libraryItems = emptyList()
-        homeLastFocusKey = ""
-        homeResumeScrollIndex = 0
-        homeResumeScrollOffset = 0
-        homeLibScrollIndex = 0
-        homeLibScrollOffset = 0
-        searchFocusedId = null
-        searchScrollIndex = 0
-        searchScrollOffset = 0
-        favoritesFocusedId = null
-        favoritesScrollIndex = 0
-        favoritesScrollOffset = 0
+        homeUiState = HomeUiState()
+        searchUiState = ScrollFocusState()
+        favoritesUiState = ScrollFocusState()
         personWorksStates.clear()
         personWorksPersonId = ""
         backStack.clear()
@@ -598,14 +599,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncDefaultTracks(src: MediaSource) {
-        val audios = src.audioStreams()
-        val subs = src.subtitleStreams()
-        detailAudioIdx = audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-        detailSubIdx = if (subs.isEmpty()) {
-            0
-        } else {
-            subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-        }
+        detailAudioIdx = defaultAudioIndex(src)
+        detailSubIdx = defaultSubtitleIndex(src)
     }
 
     fun startPlayback(item: EmbyItem, useSelectedTracks: Boolean = false) {
@@ -627,34 +622,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 val playSessionId = info?.playSessionId.orEmpty().ifBlank { detailPlayback?.playSessionId.orEmpty() }
                 val chosenSrcIdx = if (useSelectedTracks) detailSourceIdx.coerceIn(0, sources.lastIndex) else 0
                 val src = sources[chosenSrcIdx]
-                val audios = src.audioStreams()
-                val subs = src.subtitleStreams()
-
-                val chosenAudioIdx = if (useSelectedTracks && audios.isNotEmpty()) {
-                    detailAudioIdx.coerceIn(0, audios.lastIndex)
-                } else {
-                    audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-                }
-                val chosenSubIdx = if (useSelectedTracks) {
-                    detailSubIdx.coerceIn(0, subs.size)
-                } else {
-                    if (subs.isEmpty()) 0 else subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-                }
-
-                val chosenAudio = audios.getOrNull(chosenAudioIdx)
-                val embeddedAudioOrdinal = if (chosenAudio != null && !chosenAudio.isExternal) {
-                    audios.filter { !it.isExternal }.indexOfFirst { it.index == chosenAudio.index }
-                } else -1
-
-                val chosenSub = if (chosenSubIdx in subs.indices) subs[chosenSubIdx] else null
-                val subExplicitlyOff = subs.isNotEmpty() && chosenSubIdx >= subs.size
-                val extSubUrl = chosenSub?.let { c.buildExternalSubtitleUrl(it) }
-                val embeddedSubOrdinal = when {
-                    subExplicitlyOff -> -2
-                    chosenSub != null && !chosenSub.isExternal ->
-                        subs.filter { !it.isExternal }.indexOfFirst { it.index == chosenSub.index }
-                    else -> -1
-                }
+                val resolved = resolveTrackSelection(src, detailAudioIdx, detailSubIdx, useSelectedTracks)
+                val extSubUrl = resolved.chosenSub?.let { c.buildExternalSubtitleUrl(it) }
                 val streamUrl = c.buildStreamUrl(item.id, src, playSessionId)
 
                 backStack.add(
@@ -662,13 +631,13 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         item = item,
                         allSources = sources,
                         sourceIdx = chosenSrcIdx,
-                        audioIdx = chosenAudioIdx,
-                        subIdx = chosenSubIdx,
+                        audioIdx = resolved.audioIdx,
+                        subIdx = resolved.subIdx,
                         source = src,
                         playSessionId = playSessionId,
                         streamUrl = streamUrl,
-                        embeddedAudioOrdinal = embeddedAudioOrdinal,
-                        embeddedSubOrdinal = embeddedSubOrdinal,
+                        embeddedAudioOrdinal = resolved.embeddedAudioOrdinal,
+                        embeddedSubOrdinal = resolved.embeddedSubOrdinal,
                         externalSubUrl = extSubUrl
                     )
                 )

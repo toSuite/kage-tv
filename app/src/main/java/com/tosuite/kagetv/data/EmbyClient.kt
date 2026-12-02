@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.security.MessageDigest
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 data class SortOption(val labelKey: String, val sortBy: String)
@@ -26,36 +27,45 @@ val LIBRARY_SORT_OPTIONS = listOf(
 
 data class YearPreset(val labelKey: String, val minYear: Int, val maxYear: Int)
 
-val YEAR_PRESETS = listOf(
+fun buildYearPresets(currentYear: Int = Calendar.getInstance().get(Calendar.YEAR)): List<YearPreset> = listOf(
     YearPreset("year_all", 0, 0),
-    YearPreset("year_recent3", 2024, 2026),
-    YearPreset("year_2020s", 2020, 2026),
+    YearPreset("year_recent3", (currentYear - 2).coerceAtLeast(2000), currentYear),
+    YearPreset("year_2020s", 2020, currentYear.coerceAtLeast(2020)),
     YearPreset("year_2010s", 2010, 2019),
     YearPreset("year_2000s", 2000, 2009),
     YearPreset("year_1990s", 1990, 1999),
     YearPreset("year_pre1990", 0, 1989)
 )
 
+val YEAR_PRESETS: List<YearPreset> by lazy { buildYearPresets() }
+
 class EmbyClient(
     private val context: Context,
     private val cfg: AppConfig,
     private val srv: ServerConfig
 ) {
+    companion object {
+        val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
+
+        val sharedJson: Json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+    }
+
     val baseUrl: String = srv.url.trimEnd('/')
     val userAgent: String = srv.userAgent.ifBlank { cfg.userAgent }
     val token: String = srv.token
     val userId: String = srv.userId
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    val httpClient: OkHttpClient = sharedHttpClient
+    private val json: Json = sharedJson
 
     private val cacheRoot: File by lazy {
         val hash = sha256("$baseUrl|$userId").take(12)

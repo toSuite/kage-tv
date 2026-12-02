@@ -520,3 +520,59 @@ fun MorePeopleCard(
         )
     }
 }
+
+@Composable
+fun FocusedItemPreviewBar(
+    item: EmbyItem?,
+    loading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(KageColors.SurfaceAlt)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        if (item != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.displayTitle(),
+                    color = KageColors.Text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                val rating = item.ratingText()
+                if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                if (item.type == "Series" && item.recursiveItemCount > 0) {
+                    Text(I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+                }
+                val mins = item.durationMinutes()
+                if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+                if (item.genres.isNotEmpty()) {
+                    Text(item.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                }
+            }
+            Text(
+                text = item.overview.replace('\n', ' ').ifBlank { " " },
+                color = KageColors.TextDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Text(
+                text = if (loading) I18n.t("loading") else I18n.t("empty"),
+                color = KageColors.TextDim,
+                fontSize = 13.sp
+            )
+            Text(" ", fontSize = 12.sp)
+        }
+    }
+}

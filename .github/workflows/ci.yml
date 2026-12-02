@@ -36,13 +36,13 @@ jobs:
             echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kage-release.p12"
           fi
 
-      - name: Build Debug & Release APK
+      - name: Test & Build Debug/Release APK
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/kage-release.p12
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: KAGE_VERSION_NAME="dev-${GITHUB_SHA::7}" gradle assembleDebug assembleRelease
+        run: KAGE_VERSION_NAME="dev-${GITHUB_SHA::7}" gradle testDebugUnitTest assembleDebug assembleRelease
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4

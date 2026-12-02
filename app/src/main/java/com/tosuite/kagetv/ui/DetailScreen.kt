@@ -45,6 +45,9 @@ import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
+import com.tosuite.kagetv.data.formatAudioChipLabel
+import com.tosuite.kagetv.data.formatSourceChipLabel
+import com.tosuite.kagetv.data.formatSubtitleChipLabel
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -276,9 +279,8 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
 
                             if (activeSrc != null && playback != null) {
                                 val srcCount = playback.mediaSources.size
-                                val srcPos = (vm.detailSourceIdx.coerceIn(0, (srcCount - 1).coerceAtLeast(0))) + 1
                                 TvChip(
-                                    label = "${I18n.t("lbl_source")} $srcPos/$srcCount: ${activeSrc.displayLabel()}",
+                                    label = formatSourceChipLabel(playback.mediaSources, vm.detailSourceIdx),
                                     marquee = true,
                                     onClick = {
                                         val nextIdx = (vm.detailSourceIdx + 1) % srcCount
@@ -295,27 +297,13 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                             val audios = activeSrc.audioStreams()
                             val subs = activeSrc.subtitleStreams()
 
-                            val audioChipText = if (audios.isEmpty()) {
-                                "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
-                            } else {
-                                val idx = vm.detailAudioIdx.coerceIn(0, audios.lastIndex)
-                                "${I18n.t("lbl_audio")} ${idx + 1}/${audios.size}: ${audios[idx].label(I18n.t("tag_external"))}"
-                            }
-
-                            val subChipText = when {
-                                subs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
-                                vm.detailSubIdx in subs.indices ->
-                                    "${I18n.t("lbl_subtitle")} ${vm.detailSubIdx + 1}/${subs.size}: ${subs[vm.detailSubIdx].label(I18n.t("tag_external"))}"
-                                else -> "${I18n.t("lbl_subtitle")} 0/${subs.size}: ${I18n.t("sub_off")}"
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TvChip(
-                                    label = audioChipText,
+                                    label = formatAudioChipLabel(activeSrc, vm.detailAudioIdx),
                                     marquee = true,
                                     onClick = {
                                         if (audios.isNotEmpty()) {
@@ -325,7 +313,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 TvChip(
-                                    label = subChipText,
+                                    label = formatSubtitleChipLabel(activeSrc, vm.detailSubIdx),
                                     marquee = true,
                                     onClick = {
                                         if (subs.isNotEmpty()) {

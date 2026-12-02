@@ -60,9 +60,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.tosuite.kagetv.data.EmbyItem
-import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.PlaybackStatePayload
+import com.tosuite.kagetv.data.defaultAudioIndex
+import com.tosuite.kagetv.data.defaultSubtitleIndex
+import com.tosuite.kagetv.data.resolveTrackSelection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -205,23 +207,10 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             isSwitchPending = false
 
             val newSrc: MediaSource = allSources.getOrElse(targetSrcIdx) { allSources.first() }
-            val audios = newSrc.audioStreams()
-            val subs = newSrc.subtitleStreams()
-
-            val chosenAudio = audios.getOrNull(targetAudioIdx)
-            val newAudioOrd = if (chosenAudio != null && !chosenAudio.isExternal) {
-                audios.filter { !it.isExternal }.indexOfFirst { it.index == chosenAudio.index }
-            } else -1
-
-            val chosenSub = if (targetSubIdx in subs.indices) subs[targetSubIdx] else null
-            val subOff = subs.isNotEmpty() && targetSubIdx >= subs.size
-            val newExtSubUrl = chosenSub?.let { client.buildExternalSubtitleUrl(it) }
-            val newSubOrd = when {
-                subOff -> -2
-                chosenSub != null && !chosenSub.isExternal ->
-                    subs.filter { !it.isExternal }.indexOfFirst { it.index == chosenSub.index }
-                else -> -1
-            }
+            val resolved = resolveTrackSelection(newSrc, targetAudioIdx, targetSubIdx, useSelectedTracks = true)
+            val newAudioOrd = resolved.embeddedAudioOrdinal
+            val newSubOrd = resolved.embeddedSubOrdinal
+            val newExtSubUrl = resolved.chosenSub?.let { client.buildExternalSubtitleUrl(it) }
 
             val needStreamReload = (targetSrcIdx != activeSourceIdx) || (newExtSubUrl != desiredExternalSubUrl)
 
@@ -486,257 +475,73 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
         // Unified HUD overlay layer (top-right buffer badge + bottom control bar & track switchers)
         if (showHud && nextUpItem == null) {
-            val aheadSec = ((bufferedPosMs - posMs) / 1000L).coerceAtLeast(0L)
-            val speedText = formatSpeed(speedBytesPerSec)
-            val statusBadge = if (isBuffering) {
-                if (speedText.isNotEmpty()) "⏳ ${I18n.t("hud_buffering")} · $speedText" else "⏳ ${I18n.t("hud_buffering")}"
-            } else {
-                val bufText = I18n.tf("hud_buffered", aheadSec.toInt())
-                if (speedText.isNotEmpty()) "✓ $bufText · $speedText" else "✓ $bufText"
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 24.dp, end = 36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xCC1A1B26))
-                    .border(
-                        width = 1.dp,
-                        color = if (isBuffering) KageColors.Rating else KageColors.Border,
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = statusBadge,
-                    color = if (isBuffering) KageColors.Rating else KageColors.Accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Color(0xCC1A1B26))
-                    .padding(horizontal = 36.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val displayedPosMs = pendingSeekMs ?: posMs
-                val seekDeltaText = pendingSeekMs?.let { target ->
-                    val diffSec = (target - seekBaseMs) / 1000L
-                    when {
-                        diffSec > 0 -> " (+${formatTimeMs(diffSec * 1000L)})"
-                        diffSec < 0 -> " (-${formatTimeMs(-diffSec * 1000L)})"
-                        else -> ""
+            val shownSrc = allSources.getOrElse(pendingSourceIdx) { allSources.first() }
+            PlayerHudOverlay(
+                title = args.item.displayTitle(),
+                isPaused = isPaused,
+                isBuffering = isBuffering,
+                posMs = posMs,
+                bufferedPosMs = bufferedPosMs,
+                durMs = durMs,
+                speedBytesPerSec = speedBytesPerSec,
+                pendingSeekMs = pendingSeekMs,
+                seekBaseMs = seekBaseMs,
+                allSources = allSources,
+                pendingSourceIdx = pendingSourceIdx,
+                pendingAudioIdx = pendingAudioIdx,
+                pendingSubIdx = pendingSubIdx,
+                isSwitchPending = isSwitchPending,
+                playerError = playerError,
+                hudFocusRequester = hudFocusRequester,
+                onHudFocusChanged = { hasFocus ->
+                    hudRowHasFocus = hasFocus
+                    if (hasFocus) lastInteractionMs = System.currentTimeMillis()
+                },
+                onTogglePause = {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    lastInteractionMs = System.currentTimeMillis()
+                },
+                onCycleSource = {
+                    val nextSrcIdx = (pendingSourceIdx + 1) % allSources.size
+                    val nextSrc = allSources[nextSrcIdx]
+                    val nextAudioIdx = defaultAudioIndex(nextSrc)
+                    val nextSubIdx = defaultSubtitleIndex(nextSrc)
+                    pendingSourceIdx = nextSrcIdx
+                    pendingAudioIdx = nextAudioIdx
+                    pendingSubIdx = nextSubIdx
+                    scheduleCommitSwitch(nextSrcIdx, nextAudioIdx, nextSubIdx)
+                },
+                onCycleAudio = {
+                    val audios = shownSrc.audioStreams()
+                    if (audios.isNotEmpty()) {
+                        val nextAudioIdx = (pendingAudioIdx + 1) % audios.size
+                        pendingAudioIdx = nextAudioIdx
+                        scheduleCommitSwitch(pendingSourceIdx, nextAudioIdx, pendingSubIdx)
                     }
-                }.orEmpty()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = (if (isPaused) "⏸ " else "▶ ") + args.item.displayTitle(),
-                        color = KageColors.Text,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${formatTimeMs(displayedPosMs)} / ${formatTimeMs(durMs)}",
-                            color = if (pendingSeekMs != null) KageColors.Rating else KageColors.Accent,
-                            fontSize = 15.sp,
-                            fontWeight = if (pendingSeekMs != null) FontWeight.Bold else FontWeight.Normal
-                        )
-                        if (seekDeltaText.isNotEmpty()) {
-                            Text(
-                                text = seekDeltaText,
-                                color = KageColors.Rating,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                },
+                onCycleSubtitle = {
+                    val subs = shownSrc.subtitleStreams()
+                    if (subs.isNotEmpty()) {
+                        val nextSubIdx = (pendingSubIdx + 1) % (subs.size + 1)
+                        pendingSubIdx = nextSubIdx
+                        scheduleCommitSwitch(pendingSourceIdx, pendingAudioIdx, nextSubIdx)
                     }
                 }
-
-                val totalDur = durMs.coerceAtLeast(1L).toFloat()
-                val frac = (displayedPosMs.toFloat() / totalDur).coerceIn(0f, 1f)
-                val bufFrac = (bufferedPosMs.toFloat() / totalDur).coerceIn(frac, 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(KageColors.Border)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(bufFrac)
-                            .height(5.dp)
-                            .background(KageColors.Primary.copy(alpha = 0.55f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(frac)
-                            .height(5.dp)
-                            .background(if (pendingSeekMs != null) KageColors.Rating else KageColors.Focus)
-                    )
-                }
-
-                // In-player debounced control bar: Pause/Play + Source + Audio + Subtitle
-                val shownSrc = allSources.getOrElse(pendingSourceIdx) { allSources.first() }
-                val shownAudios = shownSrc.audioStreams()
-                val shownSubs = shownSrc.subtitleStreams()
-                val pendingSuffix = if (isSwitchPending) " …" else ""
-
-                val audioChipText = if (shownAudios.isEmpty()) {
-                    "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
-                } else {
-                    val idx = pendingAudioIdx.coerceIn(0, shownAudios.lastIndex)
-                    "${I18n.t("lbl_audio")} ${idx + 1}/${shownAudios.size}: ${shownAudios[idx].label(I18n.t("tag_external"))}$pendingSuffix"
-                }
-
-                val subChipText = when {
-                    shownSubs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
-                    pendingSubIdx in shownSubs.indices ->
-                        "${I18n.t("lbl_subtitle")} ${pendingSubIdx + 1}/${shownSubs.size}: ${shownSubs[pendingSubIdx].label(I18n.t("tag_external"))}$pendingSuffix"
-                    else -> "${I18n.t("lbl_subtitle")} 0/${shownSubs.size}: ${I18n.t("sub_off")}$pendingSuffix"
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged {
-                            hudRowHasFocus = it.hasFocus
-                            if (it.hasFocus) lastInteractionMs = System.currentTimeMillis()
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TvChip(
-                        label = if (isPaused) I18n.t("btn_play_short") else I18n.t("btn_pause"),
-                        onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            lastInteractionMs = System.currentTimeMillis()
-                        },
-                        modifier = Modifier.focusRequester(hudFocusRequester)
-                    )
-
-                    if (allSources.size > 1) {
-                        TvChip(
-                            label = "${I18n.t("lbl_source")} ${pendingSourceIdx + 1}/${allSources.size}: ${shownSrc.displayLabel()}$pendingSuffix",
-                            marquee = true,
-                            onClick = {
-                                val nextSrcIdx = (pendingSourceIdx + 1) % allSources.size
-                                val nextSrc = allSources[nextSrcIdx]
-                                val nextAudios = nextSrc.audioStreams()
-                                val nextSubs = nextSrc.subtitleStreams()
-                                val nextAudioIdx = nextAudios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-                                val nextSubIdx = if (nextSubs.isEmpty()) 0 else nextSubs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
-                                pendingSourceIdx = nextSrcIdx
-                                pendingAudioIdx = nextAudioIdx
-                                pendingSubIdx = nextSubIdx
-                                scheduleCommitSwitch(nextSrcIdx, nextAudioIdx, nextSubIdx)
-                            },
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-
-                    TvChip(
-                        label = audioChipText,
-                        marquee = true,
-                        onClick = {
-                            if (shownAudios.isNotEmpty()) {
-                                val nextAudioIdx = (pendingAudioIdx + 1) % shownAudios.size
-                                pendingAudioIdx = nextAudioIdx
-                                scheduleCommitSwitch(pendingSourceIdx, nextAudioIdx, pendingSubIdx)
-                            }
-                        },
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    TvChip(
-                        label = subChipText,
-                        marquee = true,
-                        onClick = {
-                            if (shownSubs.isNotEmpty()) {
-                                val nextSubIdx = (pendingSubIdx + 1) % (shownSubs.size + 1)
-                                pendingSubIdx = nextSubIdx
-                                scheduleCommitSwitch(pendingSourceIdx, pendingAudioIdx, nextSubIdx)
-                            }
-                        },
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-
-                if (playerError.isNotBlank()) {
-                    Text("✗ $playerError", color = KageColors.Error, fontSize = 13.sp)
-                } else {
-                    Text(I18n.t("player_hint"), color = KageColors.TextDim, fontSize = 12.sp)
-                }
-            }
+            )
         }
 
         // 5-second Up Next Overlay
         val next = nextUpItem
         if (next != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC1A1B26)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(KageColors.Surface)
-                        .border(2.dp, KageColors.Focus, RoundedCornerShape(14.dp))
-                        .padding(28.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("▶ ${I18n.t("next_up_title")}", color = KageColors.Focus, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text(next.displayTitle(), color = KageColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = I18n.tf("next_up_countdown", nextUpCountdown),
-                        color = KageColors.Rating,
-                        fontSize = 15.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        TvChip(
-                            label = I18n.t("next_up_play_now"),
-                            active = true,
-                            onClick = { vm.playNextEpisode(next) }
-                        )
-                        TvChip(
-                            label = I18n.t("next_up_cancel"),
-                            onClick = {
-                                nextUpItem = null
-                                vm.onPlaybackExited()
-                            }
-                        )
-                    }
+            UpNextOverlay(
+                nextItem = next,
+                countdownSec = nextUpCountdown,
+                onPlayNow = { vm.playNextEpisode(next) },
+                onCancel = {
+                    nextUpItem = null
+                    vm.onPlaybackExited()
                 }
-            }
+            )
         }
     }
-}
-
-private fun formatTimeMs(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val h = totalSec / 3600L
-    val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
-}
-
-private fun formatSpeed(bytesPerSec: Long): String = when {
-    bytesPerSec >= 1024L * 1024L -> String.format("%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-    bytesPerSec >= 10L * 1024L -> String.format("%.0f KB/s", bytesPerSec / 1024.0)
-    else -> ""
 }
