@@ -59,13 +59,18 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     }
     val playFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    var initialPlayFocused by remember(fallbackItem.id) { mutableStateOf(false) }
     var headerFocused by remember(item.id) { mutableStateOf(false) }
     var episodesSectionFocused by remember(item.id) { mutableStateOf(false) }
     val keepTopPinned = headerFocused || episodesSectionFocused
 
-    LaunchedEffect(item.id) {
-        listState.scrollToItem(0, 0)
-        runCatching { playFocusRequester.requestFocus() }
+    LaunchedEffect(item.id, playableTarget?.id) {
+        if (!initialPlayFocused && playableTarget != null) {
+            listState.scrollToItem(0, 0)
+            if (runCatching { playFocusRequester.requestFocus() }.isSuccess) {
+                initialPlayFocused = true
+            }
+        }
     }
 
     LaunchedEffect(keepTopPinned) {

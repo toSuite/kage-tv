@@ -402,7 +402,12 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         val season = seasons.getOrNull(matchedSeasonIdx)
                         val eps = if (season != null) c.getEpisodes(series.id, season.id) else emptyList()
                         detailEpisodes = eps
-                        val matchedEp = eps.firstOrNull { it.id == item.id } ?: item
+                        val matchedEp = eps.firstOrNull { it.id == item.id }?.let { ep ->
+                            ep.copy(
+                                userData = item.userData,
+                                mediaSources = ep.mediaSources.ifEmpty { item.mediaSources }
+                            )
+                        } ?: item
                         selectActiveEpisode(matchedEp)
                         detailSimilar = c.getSimilar(series.id, 18)
                     }
@@ -421,9 +426,17 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         detailSimilar = c.getSimilar(item.id, 18)
                     }
                     !item.isContainer() -> {
-                        val info = c.getPlaybackInfo(item.id, useCache = true)
-                        detailPlayback = info
-                        info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
+                        if (item.mediaSources.isNotEmpty()) {
+                            val prefill = PlaybackInfoResponse(mediaSources = item.mediaSources)
+                            detailPlayback = prefill
+                            syncDefaultTracks(item.mediaSources.first())
+                        }
+                        runCatching { c.getPlaybackInfo(item.id, useCache = true) }.onSuccess { info ->
+                            if (info.mediaSources.isNotEmpty()) {
+                                detailPlayback = info
+                                syncDefaultTracks(info.mediaSources.first())
+                            }
+                        }
                         detailSimilar = c.getSimilar(item.id, 18)
                     }
                     else -> {
@@ -451,13 +464,17 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailSourceIdx = 0
         detailAudioIdx = 0
         detailSubIdx = 0
+        if (ep.mediaSources.isNotEmpty()) {
+            detailPlayback = PlaybackInfoResponse(mediaSources = ep.mediaSources)
+            syncDefaultTracks(ep.mediaSources.first())
+        }
         episodePlaybackJob?.cancel()
         episodePlaybackJob = viewModelScope.launch {
             runCatching {
                 val info = c.getPlaybackInfo(ep.id, useCache = true)
-                if (detailActiveEpisode?.id == ep.id) {
+                if (detailActiveEpisode?.id == ep.id && info.mediaSources.isNotEmpty()) {
                     detailPlayback = info
-                    info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
+                    syncDefaultTracks(info.mediaSources.first())
                 }
             }
         }
