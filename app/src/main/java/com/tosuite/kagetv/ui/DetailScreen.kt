@@ -1,8 +1,11 @@
 package com.tosuite.kagetv.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,12 +24,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +45,7 @@ import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     val client = vm.client ?: return
@@ -56,30 +60,40 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     }
 
     LaunchedEffect(primaryActionFocused) {
-        if (primaryActionFocused) {
+        if (primaryActionFocused && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)) {
             listState.animateScrollToItem(0, 0)
-            snapshotFlow {
-                Triple(
-                    listState.isScrollInProgress,
-                    listState.firstVisibleItemIndex,
-                    listState.firstVisibleItemScrollOffset
-                )
-            }.collect { (scrolling, index, offset) ->
-                if (!scrolling && (index != 0 || offset != 0)) {
-                    listState.animateScrollToItem(0, 0)
+        }
+    }
+
+    val bringIntoViewSpec = remember(primaryActionFocused) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float
+            ): Float {
+                // Keep header pinned when moving focus horizontally between Play and Favorite
+                if (primaryActionFocused) return 0f
+                val margin = 48f
+                val trailingEdge = offset + size
+                return when {
+                    offset < margin -> offset - margin
+                    trailingEdge > containerSize - margin -> trailingEdge - (containerSize - margin)
+                    else -> 0f
                 }
             }
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KageColors.Bg),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 22.dp, bottom = 32.dp)
-    ) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KageColors.Bg),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 22.dp, bottom = 32.dp)
+        ) {
         // Top Detail Header: Left Poster + Right Controls & Overview
         item {
             Row(
@@ -262,6 +276,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                     }
                 }
             }
+        }
         }
     }
 }
