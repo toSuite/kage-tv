@@ -2,6 +2,11 @@ package com.tosuite.kagetv.ui
 
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -16,7 +21,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridPrefetchScope
@@ -61,6 +68,7 @@ import coil.request.ImageRequest
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.PersonRef
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -747,54 +755,162 @@ fun MorePeopleCard(
 fun FocusedItemPreviewBar(
     item: EmbyItem?,
     loading: Boolean,
+    loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
+    personAvatarUrl: ((String) -> String)? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    var castItemId by remember { mutableStateOf("") }
+    var previewCast by remember { mutableStateOf<List<PersonRef>>(emptyList()) }
+
+    LaunchedEffect(item?.id, loadPeople) {
+        val target = item
+        castItemId = ""
+        previewCast = emptyList()
+        if (target == null || loadPeople == null) return@LaunchedEffect
+        delay(500L)
+        val loaded = runCatching { loadPeople(target) }.getOrDefault(emptyList())
+        if (loaded.isNotEmpty()) {
+            val directors = loaded.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+            val others = loaded.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+            val top4 = (directors + others).distinctBy { it.id }.take(4)
+            if (top4.isNotEmpty()) {
+                previewCast = top4
+                castItemId = target.id
+            }
+        }
+    }
+
+    val castVisible = item != null && castItemId == item.id && previewCast.isNotEmpty()
+
+    Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(KageColors.SurfaceAlt)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if (item != null) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center
+        ) {
+            if (item != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.displayTitle(),
+                        color = KageColors.Text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    val rating = item.ratingText()
+                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                    if (item.type == "Series" && item.recursiveItemCount > 0) {
+                        Text(I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+                    }
+                    val mins = item.durationMinutes()
+                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+                    if (item.genres.isNotEmpty()) {
+                        Text(item.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    text = item.overview.replace('\n', ' ').ifBlank { " " },
+                    color = KageColors.TextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                Text(
+                    text = if (loading) I18n.t("loading") else I18n.t("empty"),
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+                Text(" ", fontSize = 12.sp)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = castVisible,
+            enter = fadeIn(animationSpec = tween(durationMillis = 260)) +
+                slideInHorizontally(
+                    animationSpec = tween(durationMillis = 260),
+                    initialOffsetX = { it / 4 }
+                ),
+            exit = fadeOut(animationSpec = tween(durationMillis = 100))
+        ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(start = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = item.displayTitle(),
-                    color = KageColors.Text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                val rating = item.ratingText()
-                if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
-                if (item.type == "Series" && item.recursiveItemCount > 0) {
-                    Text(I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
-                }
-                val mins = item.durationMinutes()
-                if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
-                if (item.genres.isNotEmpty()) {
-                    Text(item.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                previewCast.forEach { person ->
+                    MiniCastAvatar(
+                        person = person,
+                        avatarUrl = personAvatarUrl?.invoke(person.id).orEmpty()
+                    )
                 }
             }
-            Text(
-                text = item.overview.replace('\n', ' ').ifBlank { " " },
-                color = KageColors.TextDim,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        } else {
-            Text(
-                text = if (loading) I18n.t("loading") else I18n.t("empty"),
-                color = KageColors.TextDim,
-                fontSize = 13.sp
-            )
-            Text(" ", fontSize = 12.sp)
         }
+    }
+}
+
+@Composable
+private fun MiniCastAvatar(
+    person: PersonRef,
+    avatarUrl: String
+) {
+    val context = LocalContext.current
+    val request = remember(avatarUrl, context) {
+        ImageRequest.Builder(context)
+            .data(avatarUrl)
+            .size(80, 80)
+            .memoryCacheKey("cast80|$avatarUrl")
+            .build()
+    }
+    Column(
+        modifier = Modifier.width(50.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(KageColors.Surface)
+                .border(1.dp, KageColors.Border, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = person.name.firstOrNull()?.uppercase() ?: "?",
+                color = KageColors.TextDim,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (avatarUrl.isNotBlank()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = person.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = person.name,
+            color = KageColors.TextDim,
+            fontSize = 10.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

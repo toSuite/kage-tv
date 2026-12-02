@@ -273,5 +273,22 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
 
 @Composable
 private fun LibraryPreviewHeader(vm: KageViewModel) {
-    FocusedItemPreviewBar(item = vm.focusedItem, loading = vm.loading)
+    val client = vm.client
+    val loadPeople: (suspend (EmbyItem) -> List<com.tosuite.kagetv.data.PersonRef>)? = remember(client) {
+        client?.let { c ->
+            { target ->
+                val id = if (target.type == "Episode" && target.seriesId.isNotBlank()) target.seriesId else target.id
+                c.getItem(id).people
+            }
+        }
+    }
+    val personAvatarUrl: ((String) -> String)? = remember(client) {
+        client?.let { c -> { pid -> c.personThumbUrl(pid, 80) } }
+    }
+    FocusedItemPreviewBar(
+        item = vm.focusedItem,
+        loading = vm.loading,
+        loadPeople = loadPeople,
+        personAvatarUrl = personAvatarUrl
+    )
 }

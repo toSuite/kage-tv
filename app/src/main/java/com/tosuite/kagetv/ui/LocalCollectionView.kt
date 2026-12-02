@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.YEAR_PRESETS
 import com.tosuite.kagetv.data.filterAndSortWorks
 import kotlinx.coroutines.launch
@@ -61,6 +62,8 @@ fun LocalMediaCollectionView(
     initialState: LocalCollectionUiState,
     onPersistState: (LocalCollectionUiState) -> Unit,
     posterUrl: (EmbyItem) -> String,
+    loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
+    personAvatarUrl: ((String) -> String)? = null,
     onItemClick: (EmbyItem) -> Unit
 ) {
     val sortKeys = remember { listOf("sort_year", "sort_rating", "sort_name") }
@@ -234,7 +237,9 @@ fun LocalMediaCollectionView(
         CollectionPreviewHeader(
             filteredItems = filteredItems,
             focusedWorkIdState = focusedWorkIdState,
-            loading = loading
+            loading = loading,
+            loadPeople = loadPeople,
+            personAvatarUrl = personAvatarUrl
         )
 
         Spacer(Modifier.height(12.dp))
@@ -336,11 +341,18 @@ fun LocalMediaCollectionView(
 private fun CollectionPreviewHeader(
     filteredItems: List<EmbyItem>,
     focusedWorkIdState: State<String?>,
-    loading: Boolean
+    loading: Boolean,
+    loadPeople: (suspend (EmbyItem) -> List<PersonRef>)? = null,
+    personAvatarUrl: ((String) -> String)? = null
 ) {
     val focusedId = focusedWorkIdState.value
     val preview = remember(filteredItems, focusedId) {
         filteredItems.firstOrNull { it.id == focusedId } ?: filteredItems.firstOrNull()
     }
-    FocusedItemPreviewBar(item = preview, loading = loading)
+    FocusedItemPreviewBar(
+        item = preview,
+        loading = loading,
+        loadPeople = loadPeople,
+        personAvatarUrl = personAvatarUrl
+    )
 }
