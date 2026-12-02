@@ -30,6 +30,8 @@ import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.resolveTrackSelection
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -102,12 +104,20 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var errorMsg by mutableStateOf("")
     var statusMsg by mutableStateOf("")
 
+    private data class HomeServerSnapshot(
+        val resumeItems: List<EmbyItem>,
+        val libraries: List<EmbyItem>,
+        val totalCount: Int?
+    )
+
     // Home & global active server state
     var resumeItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var libraries by mutableStateOf<List<EmbyItem>>(emptyList())
     var activeServerTotalCount by mutableStateOf<Int?>(null)
     var pendingServerIdx by mutableStateOf<Int?>(null)
     private var switchServerJob: Job? = null
+    private var loadHomeJob: Job? = null
+    private val homeSnapshots = mutableMapOf<String, HomeServerSnapshot>()
     var homeUiState by mutableStateOf(HomeUiState())
 
     // Library state
@@ -304,28 +314,32 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     fun switchServer(srv: ServerConfig) {
         switchServerJob?.cancel()
+        loadHomeJob?.cancel()
         pendingServerIdx = null
-        val nextCfg = cfg.copy(activeServer = srv.displayName())
+        val srvKey = srv.displayName()
+        val nextCfg = cfg.copy(activeServer = srvKey)
         cfg = nextCfg
         store.save(nextCfg)
         client = EmbyClient(getApplication(), nextCfg, srv)
-        resumeItems = emptyList()
-        libraries = emptyList()
-        activeServerTotalCount = null
+        val snap = homeSnapshots[srvKey]
+        resumeItems = snap?.resumeItems.orEmpty()
+        libraries = snap?.libraries.orEmpty()
+        activeServerTotalCount = snap?.totalCount
         libraryItems = emptyList()
         homeUiState = HomeUiState()
         searchQuery = ""
-        searchEntries = searchHistory.getEntries(srv.displayName())
+        searchEntries = searchHistory.getEntries(srvKey)
         searchUiState = ScrollFocusState()
         favoritesUiState = LocalCollectionUiState()
         personWorksStates.clear()
         personWorksPersonId = ""
         backStack.clear()
         backStack.add(Screen.Home)
-        loadHome(force = true)
+        loadHome(force = false)
     }
 
     fun deleteServer(srv: ServerConfig) {
+        homeSnapshots.remove(srv.displayName())
         val nextCfg = cfg.removeServer(srv.displayName())
         cfg = nextCfg
         store.save(nextCfg)
@@ -374,6 +388,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearAllCache() {
+        homeSnapshots.clear()
         client?.clearCache("")
         getApplication<Application>().imageLoader.memoryCache?.clear()
         getApplication<Application>().imageLoader.diskCache?.clear()
@@ -382,7 +397,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadHome(force: Boolean) {
         val c = client ?: return
-        viewModelScope.launch {
+        val srvKey = activeServerKey()
+        loadHomeJob?.cancel()
+        loadHomeJob = viewModelScope.launch {
             if (force) {
                 c.clearCache("resume")
                 c.clearCache("views")
@@ -391,15 +408,33 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             loading = resumeItems.isEmpty() && libraries.isEmpty()
             errorMsg = ""
             runCatching {
-                resumeItems = c.getResume(20)
-                libraries = c.getLibraries()
-                runCatching { c.getItemCounts() }.onSuccess { counts ->
-                    activeServerTotalCount = counts.totalVideoTitles()
+                val (resItems, libItems, totalCnt) = coroutineScope {
+                    val resumeDef = async { c.getResume(20) }
+                    val libsDef = async { c.getLibraries() }
+                    val countsDef = async { runCatching { c.getItemCounts().totalVideoTitles() }.getOrNull() }
+                    Triple(resumeDef.await(), libsDef.await(), countsDef.await())
+                }
+                if (client !== c) return@launch
+                resumeItems = resItems
+                libraries = libItems
+                if (totalCnt != null) {
+                    activeServerTotalCount = totalCnt
+                }
+                if (srvKey.isNotBlank()) {
+                    homeSnapshots[srvKey] = HomeServerSnapshot(
+                        resumeItems = resItems,
+                        libraries = libItems,
+                        totalCount = totalCnt ?: activeServerTotalCount
+                    )
                 }
             }.onFailure { e ->
-                errorMsg = e.message ?: "Failed to load home"
+                if (client === c) {
+                    errorMsg = e.message ?: "Failed to load home"
+                }
             }
-            loading = false
+            if (client === c) {
+                loading = false
+            }
         }
     }
 
