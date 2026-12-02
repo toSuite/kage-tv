@@ -115,10 +115,20 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     var speedBytesPerSec by remember { mutableLongStateOf(0L) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // 5-second Up Next state
-    var nextUpItem by remember { mutableStateOf<EmbyItem?>(null) }
-    var nextUpCountdown by remember { mutableIntStateOf(5) }
-    var completedHandled by remember { mutableStateOf(false) }
+    // Next-episode pre-end overlay (triggers <= 30s left) & double-Back exit state
+    val nextUpFocusRequester = remember { FocusRequester() }
+    var nextUpItem by remember(args.item.id) { mutableStateOf<EmbyItem?>(null) }
+    var nextUpFetched by remember(args.item.id) { mutableStateOf(false) }
+    var nextUpDismissed by remember(args.item.id) { mutableStateOf(false) }
+    var playbackEnded by remember(args.item.id) { mutableStateOf(false) }
+    var nextUpCountdown by remember(args.item.id) { mutableIntStateOf(5) }
+    var completedHandled by remember(args.item.id) { mutableStateOf(false) }
+    var showBackExitHint by remember { mutableStateOf(false) }
+    var backHintJob by remember { mutableStateOf<Job?>(null) }
+
+    val remainingMs = (durMs - posMs).coerceAtLeast(0L)
+    val inPreEndWindow = durMs > 45_000L && remainingMs in 0L..30_000L
+    val showNextCard = nextUpItem != null && !showHud && (playbackEnded || (inPreEndWindow && !nextUpDismissed))
 
     fun buildMediaItem(streamUrl: String, extSubUrl: String?): MediaItem {
         val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
@@ -261,19 +271,33 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         )
     }
 
-    // Two-stage Back: hide HUD first if visible; exit playback when HUD is hidden
+    // Unified Back handling: HUD -> Next card (while playing) -> Double-Back exit toast
     BackHandler {
         when {
-            nextUpItem != null -> {
-                nextUpItem = null
-                vm.onPlaybackExited()
-            }
+            playbackEnded -> vm.onPlaybackExited()
             showHud && !isBuffering && playerError.isBlank() -> {
                 showHud = false
                 hudRowHasFocus = false
-                runCatching { playerFocusRequester.requestFocus() }
+                scope.launch { playerFocusRequester.requestFocusSafely() }
             }
-            else -> vm.onPlaybackExited()
+            showNextCard -> {
+                nextUpDismissed = true
+                scope.launch { playerFocusRequester.requestFocusSafely() }
+            }
+            isBuffering || playerError.isNotBlank() -> vm.onPlaybackExited()
+            showBackExitHint -> {
+                backHintJob?.cancel()
+                showBackExitHint = false
+                vm.onPlaybackExited()
+            }
+            else -> {
+                showBackExitHint = true
+                backHintJob?.cancel()
+                backHintJob = scope.launch {
+                    delay(2500L)
+                    showBackExitHint = false
+                }
+            }
         }
     }
 
@@ -301,13 +325,16 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 }
                 if (playbackState == Player.STATE_ENDED && !completedHandled) {
                     completedHandled = true
+                    playbackEnded = true
+                    nextUpDismissed = false
+                    showHud = false
                     scope.launch {
                         client.reportStopped(buildPayload())
-                        if (args.item.type == "Episode" && args.item.seriesId.isNotBlank() && vm.cfg.autoPlayNext) {
-                            val next = runCatching { client.getNextEpisode(args.item) }.getOrNull()
+                        if (args.item.type == "Episode" && args.item.seriesId.isNotBlank()) {
+                            val next = nextUpItem ?: runCatching { client.getNextEpisode(args.item) }.getOrNull()
                             if (next != null) {
-                                nextUpCountdown = 5
                                 nextUpItem = next
+                                nextUpCountdown = 5
                                 return@launch
                             }
                         }
@@ -333,6 +360,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         onDispose {
             switchJob?.cancel()
             seekJob?.cancel()
+            backHintJob?.cancel()
             val finalPayload = buildPayload()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -340,7 +368,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         }
     }
 
-    // 1s UI progress/buffer/speed poll + 10s Emby heartbeat + HUD auto-hide
+    // 1s UI progress/buffer/speed poll + 10s Emby heartbeat + 30s pre-end Next Episode fetch + HUD auto-hide
     LaunchedEffect(exoPlayer) {
         var sec = 0
         val uid = Process.myUid()
@@ -348,7 +376,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         val hbSec = vm.cfg.heartbeatSec.coerceAtLeast(5)
         while (true) {
             delay(1000L)
-            if (nextUpItem != null) continue
+            if (playbackEnded) continue
             posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             bufferedPosMs = exoPlayer.bufferedPosition.coerceAtLeast(posMs)
             if (exoPlayer.duration > 0L) durMs = exoPlayer.duration
@@ -359,6 +387,16 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             if (sec % hbSec == 0) {
                 client.reportProgress(buildPayload())
             }
+            // Pre-fetch next episode when <= 30s remain
+            val leftMs = (durMs - posMs).coerceAtLeast(0L)
+            if (args.item.type == "Episode" && args.item.seriesId.isNotBlank() &&
+                durMs > 45_000L && leftMs in 1L..30_000L && !nextUpFetched
+            ) {
+                nextUpFetched = true
+                scope.launch {
+                    nextUpItem = runCatching { client.getNextEpisode(args.item) }.getOrNull()
+                }
+            }
             val idleMs = System.currentTimeMillis() - lastInteractionMs
             if (showHud && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= 5000L) {
                 showHud = false
@@ -368,13 +406,24 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         }
     }
 
-    // 5-second Up Next countdown
-    LaunchedEffect(nextUpItem) {
+    // Move focus to NextEpisodeCard when it appears; return to player when dismissed
+    LaunchedEffect(showNextCard) {
+        if (showNextCard) {
+            nextUpFocusRequester.requestFocusSafely()
+        } else if (!showHud) {
+            playerFocusRequester.requestFocusSafely()
+        }
+    }
+
+    // Auto-play countdown ONLY when episode has ended AND autoPlayNext is enabled;
+    // otherwise stay parked on NextEpisodeCard waiting for user selection.
+    LaunchedEffect(playbackEnded, nextUpItem, vm.cfg.autoPlayNext) {
         val next = nextUpItem ?: return@LaunchedEffect
+        if (!playbackEnded || !vm.cfg.autoPlayNext) return@LaunchedEffect
         for (s in 5 downTo 1) {
             nextUpCountdown = s
             delay(1000L)
-            if (nextUpItem == null) return@LaunchedEffect
+            if (nextUpItem == null || !vm.cfg.autoPlayNext) return@LaunchedEffect
         }
         vm.playNextEpisode(next)
     }
@@ -419,7 +468,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             .focusable()
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-                if (nextUpItem != null) return@onKeyEvent false
+                if (showNextCard) return@onKeyEvent false
                 if (hudRowHasFocus) {
                     if (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
                         showHud = false
@@ -475,7 +524,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         )
 
         // Unified HUD overlay layer (top-right buffer badge + bottom control bar & track switchers)
-        if (showHud && nextUpItem == null) {
+        if (showHud && !playbackEnded) {
             val shownSrc = allSources.getOrElse(pendingSourceIdx) { allSources.first() }
             PlayerHudOverlay(
                 title = args.item.displayTitle(),
@@ -531,18 +580,31 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             )
         }
 
-        // 5-second Up Next Overlay
+        // Bottom-right Next Episode card (triggers <= 30s left; stays parked on end if auto-play is off)
         val next = nextUpItem
-        if (next != null) {
-            UpNextOverlay(
+        if (showNextCard && next != null) {
+            NextEpisodeCard(
                 nextItem = next,
+                remainingSec = (remainingMs / 1000L).toInt(),
+                playbackEnded = playbackEnded,
+                autoPlayEnabled = vm.cfg.autoPlayNext,
                 countdownSec = nextUpCountdown,
-                onPlayNow = { vm.playNextEpisode(next) },
-                onCancel = {
+                focusRequester = nextUpFocusRequester,
+                onPlayNext = { vm.playNextEpisode(next) },
+                onEnableBingeAndPlay = {
+                    vm.setAutoPlayNext(true)
+                    vm.playNextEpisode(next)
+                },
+                onExit = {
                     nextUpItem = null
                     vm.onPlaybackExited()
                 }
             )
+        }
+
+        // Double-Back exit confirmation pill toast (bottom-center)
+        if (showBackExitHint && !showHud && !showNextCard) {
+            BackExitToast()
         }
     }
 }

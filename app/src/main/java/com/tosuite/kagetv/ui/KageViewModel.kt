@@ -300,7 +300,12 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleAutoPlayNext() {
-        cfg = cfg.copy(autoPlayNext = !cfg.autoPlayNext)
+        setAutoPlayNext(!cfg.autoPlayNext)
+    }
+
+    fun setAutoPlayNext(enabled: Boolean) {
+        if (cfg.autoPlayNext == enabled) return
+        cfg = cfg.copy(autoPlayNext = enabled)
         store.save(cfg)
     }
 

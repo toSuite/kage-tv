@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.data.EmbyItem
@@ -208,47 +209,104 @@ internal fun BoxScope.PlayerHudOverlay(
 }
 
 @Composable
-internal fun UpNextOverlay(
+internal fun BoxScope.NextEpisodeCard(
     nextItem: EmbyItem,
+    remainingSec: Int,
+    playbackEnded: Boolean,
+    autoPlayEnabled: Boolean,
     countdownSec: Int,
-    onPlayNow: () -> Unit,
-    onCancel: () -> Unit
+    focusRequester: FocusRequester,
+    onPlayNext: () -> Unit,
+    onEnableBingeAndPlay: () -> Unit,
+    onExit: () -> Unit
 ) {
+    val statusText = when {
+        playbackEnded && autoPlayEnabled -> I18n.tf("next_up_countdown", countdownSec)
+        playbackEnded -> I18n.t("next_up_ended")
+        else -> I18n.tf("next_up_remaining", remainingSec.coerceAtLeast(1))
+    }
+
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 36.dp, bottom = 28.dp)
+            .widthIn(min = 320.dp, max = 440.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xE61A1B26))
+            .border(1.5.dp, KageColors.Focus, RoundedCornerShape(14.dp))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "▶ ${I18n.t("next_up_title")}",
+                color = KageColors.Focus,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = statusText,
+                color = KageColors.Rating,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Text(
+            text = nextItem.displayTitle(),
+            color = KageColors.Text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TvChip(
+                label = I18n.t("next_up_play_now"),
+                active = true,
+                onClick = onPlayNext,
+                modifier = Modifier.focusRequester(focusRequester)
+            )
+            TvChip(
+                label = I18n.t("next_up_binge"),
+                active = autoPlayEnabled,
+                onClick = onEnableBingeAndPlay
+            )
+            TvChip(
+                label = I18n.t("next_up_cancel"),
+                onClick = onExit
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.BackExitToast() {
     Box(
         modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xCC1A1B26)),
-        contentAlignment = Alignment.Center
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xE61A1B26))
+            .border(1.dp, KageColors.Focus, RoundedCornerShape(50))
+            .padding(horizontal = 22.dp, vertical = 10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(KageColors.Surface)
-                .border(2.dp, KageColors.Focus, RoundedCornerShape(14.dp))
-                .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("▶ ${I18n.t("next_up_title")}", color = KageColors.Focus, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(nextItem.displayTitle(), color = KageColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = I18n.tf("next_up_countdown", countdownSec),
-                color = KageColors.Rating,
-                fontSize = 15.sp
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                TvChip(
-                    label = I18n.t("next_up_play_now"),
-                    active = true,
-                    onClick = onPlayNow
-                )
-                TvChip(
-                    label = I18n.t("next_up_cancel"),
-                    onClick = onCancel
-                )
-            }
-        }
+        Text(
+            text = I18n.t("back_press_again_exit"),
+            color = KageColors.Text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
