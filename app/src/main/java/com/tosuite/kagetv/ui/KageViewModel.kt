@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
+import com.tosuite.kagetv.data.AiFollowUpTurn
 import com.tosuite.kagetv.data.AiReviewResult
 import com.tosuite.kagetv.data.AiReviewService
 import com.tosuite.kagetv.data.AppConfig
@@ -175,6 +176,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailAiReviewOpen by mutableStateOf(false)
     var detailAiReviewLoading by mutableStateOf(false)
     var detailAiReview by mutableStateOf<AiReviewResult?>(null)
+    var detailAiFollowUps by mutableStateOf<List<AiFollowUpTurn>>(emptyList())
+    var detailAiFollowUpLoading by mutableStateOf(false)
     var detailAiReviewError by mutableStateOf("")
     private var detailStickyPref: PlaybackTrackPref? = null
     private var detailUserOverrodeTracks: Boolean = false
@@ -427,6 +430,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         aiReviewJob?.cancel()
         detailAiReviewOpen = false
         detailAiReviewLoading = false
+        detailAiFollowUpLoading = false
         detailAiReviewError = ""
     }
 
@@ -437,6 +441,10 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         aiReviewJob?.cancel()
         detailAiReviewOpen = true
         detailAiReviewError = ""
+        detailAiFollowUpLoading = false
+        if (forceRefresh) {
+            detailAiFollowUps = emptyList()
+        }
         if (!forceRefresh) {
             val cached = aiReviewService.getCached(item.id, lang)
             if (cached != null) {
@@ -457,6 +465,29 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 detailAiReviewError = e.message ?: "Failed to fetch AI review"
             }
             detailAiReviewLoading = false
+        }
+    }
+
+    fun askAiFollowUp(item: EmbyItem, question: String) {
+        val key = cfg.geminiApiKey.trim()
+        val cleanQ = question.trim()
+        if (key.isBlank() || cleanQ.isBlank() || detailAiReviewLoading || detailAiFollowUpLoading) return
+        val lang = I18n.currentLang()
+        val initialText = detailAiReview?.text.orEmpty()
+        val history = detailAiFollowUps
+        aiReviewJob?.cancel()
+        detailAiFollowUpLoading = true
+        detailAiReviewError = ""
+        aiReviewJob = viewModelScope.launch {
+            runCatching {
+                aiReviewService.askFollowUp(key, item, lang, initialText, history, cleanQ)
+            }.onSuccess { turn ->
+                detailAiFollowUps = detailAiFollowUps + turn
+                detailAiReviewError = ""
+            }.onFailure { e ->
+                detailAiReviewError = e.message ?: "Failed to answer follow-up"
+            }
+            detailAiFollowUpLoading = false
         }
     }
 
@@ -795,6 +826,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailAiReviewOpen = false
         detailAiReviewLoading = false
         detailAiReview = null
+        detailAiFollowUps = emptyList()
+        detailAiFollowUpLoading = false
         detailAiReviewError = ""
         detailItem = item
         detailActiveEpisode = if (item.type == "Episode") item else null

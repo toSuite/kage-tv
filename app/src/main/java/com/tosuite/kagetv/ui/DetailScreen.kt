@@ -30,11 +30,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,10 +59,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.tosuite.kagetv.data.AiFollowUpTurn
 import com.tosuite.kagetv.data.AiReviewResult
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
@@ -541,7 +547,10 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
             itemTitle = item.displayTitle(),
             loading = vm.detailAiReviewLoading,
             review = vm.detailAiReview,
+            followUps = vm.detailAiFollowUps,
+            followUpLoading = vm.detailAiFollowUpLoading,
             errorMsg = vm.detailAiReviewError,
+            onAskFollowUp = { q -> vm.askAiFollowUp(item, q) },
             onRefresh = { vm.openAiReview(item, forceRefresh = true) },
             onClose = {
                 vm.closeAiReview()
@@ -557,13 +566,33 @@ private fun AiReviewOverlay(
     itemTitle: String,
     loading: Boolean,
     review: AiReviewResult?,
+    followUps: List<AiFollowUpTurn>,
+    followUpLoading: Boolean,
     errorMsg: String,
+    onAskFollowUp: (String) -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit
 ) {
     val closeFocusRequester = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
+    var question by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
         closeFocusRequester.requestFocusSafely()
+    }
+
+    LaunchedEffect(followUps.size, followUpLoading) {
+        if (followUps.isNotEmpty() || followUpLoading) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+
+    fun submitQuestion() {
+        val clean = question.trim()
+        if (clean.isNotBlank() && !loading && !followUpLoading) {
+            question = ""
+            onAskFollowUp(clean)
+        }
     }
 
     Box(
@@ -574,12 +603,12 @@ private fun AiReviewOverlay(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 560.dp, max = 740.dp)
+                .widthIn(min = 600.dp, max = 780.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(KageColors.Surface)
                 .border(1.5.dp, KageColors.Border, RoundedCornerShape(16.dp))
-                .padding(horizontal = 28.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 26.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -609,8 +638,8 @@ private fun AiReviewOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 380.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(min = 140.dp, max = 360.dp)
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 when {
@@ -621,27 +650,18 @@ private fun AiReviewOverlay(
                             fontSize = 15.sp
                         )
                     }
-                    errorMsg.isNotBlank() -> {
-                        Text(
-                            text = errorMsg,
-                            color = KageColors.Error,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp
-                        )
-                    }
                     review != null -> {
                         val lines = review.text.lines().map { it.trim() }.filter { it.isNotBlank() }
                         lines.forEachIndexed { idx, line ->
                             Text(
                                 text = line,
                                 color = if (idx == 0) KageColors.Focus else KageColors.Text,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                lineHeight = 22.sp
+                                lineHeight = 21.sp
                             )
                         }
                         if (review.sources.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "${I18n.t("ai_review_live")}: ${review.sources.joinToString(" · ")}",
                                 color = KageColors.TextDim,
@@ -652,14 +672,86 @@ private fun AiReviewOverlay(
                         }
                     }
                 }
+
+                followUps.forEach { turn ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(KageColors.Border)
+                    )
+                    Text(
+                        text = "Q: ${turn.question}",
+                        color = KageColors.Accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        text = turn.answer,
+                        color = KageColors.Text,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp
+                    )
+                }
+
+                if (followUpLoading) {
+                    Text(
+                        text = I18n.t("ai_followup_thinking"),
+                        color = KageColors.TextDim,
+                        fontSize = 14.sp
+                    )
+                }
+
+                if (errorMsg.isNotBlank()) {
+                    Text(
+                        text = errorMsg,
+                        color = KageColors.Error,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                }
             }
 
+            // Bottom bar: follow-up Q&A input + Ask + Refresh + Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!loading) {
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    placeholder = {
+                        Text(
+                            text = I18n.t("ai_followup_hint"),
+                            color = KageColors.TextDim,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    enabled = !loading && !followUpLoading && review != null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submitQuestion() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KageColors.Focus,
+                        unfocusedBorderColor = KageColors.Border,
+                        focusedTextColor = KageColors.Text,
+                        unfocusedTextColor = KageColors.Text,
+                        cursorColor = KageColors.Focus
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                if (!loading && review != null) {
+                    TvChip(
+                        label = I18n.t("ai_followup_send"),
+                        active = question.isNotBlank(),
+                        onClick = { submitQuestion() }
+                    )
+                }
+                if (!loading && !followUpLoading) {
                     TvChip(
                         label = I18n.t("ai_review_refresh"),
                         onClick = onRefresh
