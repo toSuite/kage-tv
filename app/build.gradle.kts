@@ -96,10 +96,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.tv:tv-material:1.0.0")
 
-    // Media3 (ExoPlayer) - hardware-first playback + OkHttp for custom User-Agent
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    // Media3 (ExoPlayer) - hardware-first video + FFmpeg audio fallback (DTS/TrueHD/AC3/EAC3)
+    implementation("androidx.media3:media3-exoplayer:1.5.0")
+    implementation("androidx.media3:media3-ui:1.5.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.0")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     // Networking, JSON, and lightweight image loading
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

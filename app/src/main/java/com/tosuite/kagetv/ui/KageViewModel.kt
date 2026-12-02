@@ -530,11 +530,21 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             loading = true
             errorMsg = ""
             runCatching {
-                val info = c.getPlaybackInfo(item.id, useCache = false)
+                val info = runCatching { c.getPlaybackInfo(item.id, useCache = false) }.getOrNull()
+                val sources = when {
+                    info != null && info.mediaSources.isNotEmpty() -> info.mediaSources
+                    detailPlayback != null && detailPlayback!!.mediaSources.isNotEmpty() -> detailPlayback!!.mediaSources
+                    item.mediaSources.isNotEmpty() -> item.mediaSources
+                    else -> emptyList()
+                }
+                if (sources.isEmpty()) {
+                    throw IllegalStateException("No playable media sources returned by server")
+                }
+                val playSessionId = info?.playSessionId.orEmpty().ifBlank { detailPlayback?.playSessionId.orEmpty() }
                 val src = if (useSelectedTracks) {
-                    info.mediaSources.getOrElse(detailSourceIdx) { info.mediaSources.first() }
+                    sources.getOrElse(detailSourceIdx) { sources.first() }
                 } else {
-                    info.mediaSources.first()
+                    sources.first()
                 }
                 val audios = src.audioStreams()
                 val subs = src.subtitleStreams()
@@ -553,13 +563,13 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         subs.filter { !it.isExternal }.indexOfFirst { it.index == chosenSub.index }
                     else -> -1
                 }
-                val streamUrl = c.buildStreamUrl(item.id, src, info.playSessionId)
+                val streamUrl = c.buildStreamUrl(item.id, src, playSessionId)
 
                 backStack.add(
                     Screen.Player(
                         item = item,
                         source = src,
-                        playSessionId = info.playSessionId,
+                        playSessionId = playSessionId,
                         streamUrl = streamUrl,
                         embeddedAudioOrdinal = embeddedAudioOrdinal,
                         embeddedSubOrdinal = embeddedSubOrdinal,

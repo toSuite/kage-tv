@@ -347,11 +347,21 @@ class EmbyClient(
     suspend fun getPlaybackInfo(itemId: String, useCache: Boolean = false): PlaybackInfoResponse {
         val ttl = 7L * 24 * 3600 * 1000
         if (useCache) {
-            readCache<PlaybackInfoResponse>("playinfo", itemId, ttl)?.let { return it }
+            readCache<PlaybackInfoResponse>("playinfo", itemId, ttl)?.let {
+                if (it.mediaSources.isNotEmpty()) return it
+            }
         }
-        val raw = requestRaw("POST", "/Items/$itemId/PlaybackInfo", mapOf("UserId" to userId), bodyJson = "{}")
+        val body = """{"UserId":${json.encodeToString(userId)},"DeviceProfile":{"MaxStreamingBitrate":140000000,"DirectPlayProfiles":[{"Type":"Video"},{"Type":"Audio"}]}}"""
+        val raw = requestRaw(
+            "POST",
+            "/Items/$itemId/PlaybackInfo",
+            mapOf("UserId" to userId, "AutoOpenLiveStream" to "true"),
+            bodyJson = body
+        )
         val res = json.decodeFromString<PlaybackInfoResponse>(raw)
-        writeCache("playinfo", itemId, res)
+        if (res.mediaSources.isNotEmpty()) {
+            writeCache("playinfo", itemId, res)
+        }
         return res
     }
 

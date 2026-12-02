@@ -46,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -73,6 +74,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     var showHud by remember { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
+    var playerError by remember { mutableStateOf("") }
     var posMs by remember { mutableLongStateOf(0L) }
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf((args.item.runTimeTicks / 10_000L).coerceAtLeast(1L)) }
@@ -87,7 +89,8 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         val dataSourceFactory = OkHttpDataSource.Factory(client.httpClient)
             .setUserAgent(client.userAgent)
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
 
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -187,6 +190,12 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPaused = !playing
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                showHud = true
+                playerError = "${error.errorCodeName}: ${error.cause?.message ?: error.message ?: "Playback error"}"
             }
         }
         exoPlayer.addListener(listener)
@@ -378,7 +387,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(I18n.t("player_hint"), color = KageColors.TextDim, fontSize = 12.sp)
+                if (playerError.isNotBlank()) {
+                    Text("✗ $playerError", color = KageColors.Error, fontSize = 13.sp)
+                } else {
+                    Text(I18n.t("player_hint"), color = KageColors.TextDim, fontSize = 12.sp)
+                }
             }
         }
 
