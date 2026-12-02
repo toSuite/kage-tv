@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Release APK
+        env:
+          KAGE_VERSION_NAME: ${{ github.ref_name }}
+          KAGE_VERSION_CODE: ${{ github.run_number }}
+        run: gradle assembleRelease
+
+      - name: Prepare Release Assets
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/kage-tv-${{ github.ref_name }}.apk"
+          (cd dist && sha256sum "kage-tv-${{ github.ref_name }}.apk" > checksums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/kage-tv-${{ github.ref_name }}.apk
+            dist/checksums.txt

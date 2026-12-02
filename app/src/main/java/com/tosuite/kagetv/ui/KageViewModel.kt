@@ -1,0 +1,482 @@
+package com.tosuite.kagetv.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil.imageLoader
+import com.tosuite.kagetv.data.AppConfig
+import com.tosuite.kagetv.data.ConfigStore
+import com.tosuite.kagetv.data.EmbyClient
+import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.LIBRARY_SORT_OPTIONS
+import com.tosuite.kagetv.data.LibraryFilter
+import com.tosuite.kagetv.data.MediaSource
+import com.tosuite.kagetv.data.PlaybackInfoResponse
+import com.tosuite.kagetv.data.ServerConfig
+import com.tosuite.kagetv.data.YEAR_PRESETS
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data class Login(val editIndex: Int = -1) : Screen
+    data object Home : Screen
+    data class Library(val library: EmbyItem) : Screen
+    data class Detail(val item: EmbyItem) : Screen
+    data object Search : Screen
+    data object Favorites : Screen
+    data object Settings : Screen
+    data class Player(
+        val item: EmbyItem,
+        val source: MediaSource,
+        val playSessionId: String,
+        val streamUrl: String,
+        val audioIndex: Int,
+        val subtitleIndex: Int,
+        val externalSubUrl: String?
+    ) : Screen
+}
+
+class KageViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = ConfigStore(application)
+
+    var cfg by mutableStateOf(store.load())
+        private set
+
+    var client by mutableStateOf<EmbyClient?>(null)
+        private set
+
+    val backStack = mutableStateListOf<Screen>()
+    val currentScreen: Screen
+        get() = backStack.lastOrNull() ?: Screen.Login()
+
+    var loading by mutableStateOf(false)
+    var errorMsg by mutableStateOf("")
+    var statusMsg by mutableStateOf("")
+
+    // Home state
+    var resumeItems by mutableStateOf<List<EmbyItem>>(emptyList())
+    var libraries by mutableStateOf<List<EmbyItem>>(emptyList())
+
+    // Library state
+    var libraryItems by mutableStateOf<List<EmbyItem>>(emptyList())
+    var libraryTotal by mutableStateOf(0)
+    var libraryFilter by mutableStateOf(LibraryFilter())
+    var libraryGenres by mutableStateOf<List<String>>(emptyList())
+    var focusedItem by mutableStateOf<EmbyItem?>(null)
+    var loadingMore by mutableStateOf(false)
+
+    // Search & Favorites
+    var searchQuery by mutableStateOf("")
+    var searchResults by mutableStateOf<List<EmbyItem>>(emptyList())
+    var favoriteItems by mutableStateOf<List<EmbyItem>>(emptyList())
+
+    // Detail state
+    var detailItem by mutableStateOf<EmbyItem?>(null)
+    var detailPlayback by mutableStateOf<PlaybackInfoResponse?>(null)
+    var detailSourceIdx by mutableStateOf(0)
+    var detailAudioIdx by mutableStateOf(0) // 0 = default, 1..N = audioStreams[i-1]
+    var detailSubIdx by mutableStateOf(0)   // 0 = default, 1 = off, 2..N = subtitleStreams[i-2]
+    var detailSeasons by mutableStateOf<List<EmbyItem>>(emptyList())
+    var detailSelectedSeasonIdx by mutableStateOf(0)
+    var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
+    var detailSimilar by mutableStateOf<List<EmbyItem>>(emptyList())
+
+    // Language tick so Compose recomposes when user toggles language
+    var langVersion by mutableStateOf(0)
+
+    init {
+        I18n.init(cfg.language)
+        val srv = cfg.currentServer()
+        if (srv != null && srv.token.isNotBlank()) {
+            client = EmbyClient(application, cfg, srv)
+            backStack.add(Screen.Home)
+            loadHome(force = false)
+        } else {
+            backStack.add(Screen.Login())
+        }
+    }
+
+    fun navigateTo(screen: Screen) {
+        errorMsg = ""
+        statusMsg = ""
+        backStack.add(screen)
+        when (screen) {
+            is Screen.Home -> loadHome(force = false)
+            is Screen.Library -> openLibrary(screen.library)
+            is Screen.Detail -> loadDetail(screen.item)
+            is Screen.Favorites -> loadFavorites(force = false)
+            else -> Unit
+        }
+    }
+
+    fun goBack(): Boolean {
+        if (backStack.size <= 1) return false
+        backStack.removeAt(backStack.lastIndex)
+        errorMsg = ""
+        if (currentScreen is Screen.Home) {
+            loadHome(force = false)
+        }
+        return true
+    }
+
+    fun loginServer(
+        url: String,
+        username: String,
+        password: String,
+        alias: String,
+        customUa: String,
+        editIndex: Int
+    ) {
+        val cleanUrl = url.trim().trimEnd('/')
+        if (cleanUrl.isBlank() || username.isBlank()) {
+            errorMsg = "Server URL and username are required"
+            return
+        }
+        viewModelScope.launch {
+            loading = true
+            errorMsg = ""
+            runCatching {
+                val existing = cfg.servers.getOrNull(editIndex)
+                val finalServer = if (existing != null && password.isBlank()) {
+                    existing.copy(
+                        name = alias.trim().ifBlank { cleanUrl },
+                        url = cleanUrl,
+                        username = username.trim(),
+                        userAgent = customUa.trim()
+                    )
+                } else {
+                    val tmpSrv = ServerConfig(
+                        name = alias.trim().ifBlank { cleanUrl },
+                        url = cleanUrl,
+                        username = username.trim(),
+                        userAgent = customUa.trim()
+                    )
+                    val tmpClient = EmbyClient(getApplication(), cfg, tmpSrv)
+                    val auth = tmpClient.authenticate(username.trim(), password)
+                    tmpSrv.copy(
+                        userId = auth.user.id,
+                        token = auth.accessToken,
+                        serverId = auth.serverId,
+                        libraryFilters = existing?.libraryFilters ?: emptyMap()
+                    )
+                }
+                val nextCfg = cfg.upsertServer(finalServer, editIndex)
+                cfg = nextCfg
+                store.save(nextCfg)
+                client = EmbyClient(getApplication(), nextCfg, finalServer)
+                backStack.clear()
+                backStack.add(Screen.Home)
+                loadHome(force = true)
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Login failed"
+            }
+            loading = false
+        }
+    }
+
+    fun switchServer(srv: ServerConfig) {
+        val nextCfg = cfg.copy(activeServer = srv.displayName())
+        cfg = nextCfg
+        store.save(nextCfg)
+        client = EmbyClient(getApplication(), nextCfg, srv)
+        resumeItems = emptyList()
+        libraries = emptyList()
+        libraryItems = emptyList()
+        backStack.clear()
+        backStack.add(Screen.Home)
+        loadHome(force = true)
+    }
+
+    fun deleteServer(srv: ServerConfig) {
+        val nextCfg = cfg.removeServer(srv.displayName())
+        cfg = nextCfg
+        store.save(nextCfg)
+        val cur = nextCfg.currentServer()
+        if (cur == null) {
+            client = null
+            backStack.clear()
+            backStack.add(Screen.Login())
+        } else {
+            client = EmbyClient(getApplication(), nextCfg, cur)
+            loadHome(force = true)
+        }
+    }
+
+    fun cycleLanguage() {
+        val nextLang = when (cfg.language) {
+            "auto", "" -> "zh"
+            "zh" -> "en"
+            else -> "auto"
+        }
+        I18n.init(nextLang)
+        cfg = cfg.copy(language = nextLang)
+        store.save(cfg)
+        langVersion++
+    }
+
+    fun toggleAutoPlayNext() {
+        cfg = cfg.copy(autoPlayNext = !cfg.autoPlayNext)
+        store.save(cfg)
+    }
+
+    fun clearAllCache() {
+        client?.clearCache("")
+        getApplication<Application>().imageLoader.memoryCache?.clear()
+        getApplication<Application>().imageLoader.diskCache?.clear()
+        statusMsg = I18n.t("cache_cleared")
+    }
+
+    fun loadHome(force: Boolean) {
+        val c = client ?: return
+        viewModelScope.launch {
+            if (force) {
+                c.clearCache("resume")
+                c.clearCache("views")
+            }
+            loading = resumeItems.isEmpty() && libraries.isEmpty()
+            errorMsg = ""
+            runCatching {
+                resumeItems = c.getResume(20)
+                libraries = c.getLibraries()
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load home"
+            }
+            loading = false
+        }
+    }
+
+    private fun openLibrary(lib: EmbyItem) {
+        val srvKey = cfg.currentServer()?.displayName().orEmpty()
+        libraryFilter = cfg.getLibraryFilter(srvKey, lib.id)
+        libraryItems = emptyList()
+        libraryTotal = 0
+        focusedItem = null
+        loadLibraryPage(lib, reset = true, force = false)
+        viewModelScope.launch {
+            runCatching {
+                libraryGenres = client?.getGenres(lib.id).orEmpty()
+            }
+        }
+    }
+
+    fun updateLibraryFilter(lib: EmbyItem, transform: (LibraryFilter) -> LibraryFilter) {
+        val next = transform(libraryFilter)
+        libraryFilter = next
+        val srvKey = cfg.currentServer()?.displayName().orEmpty()
+        cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
+        store.save(cfg)
+        loadLibraryPage(lib, reset = true, force = false)
+    }
+
+    fun cycleSort(lib: EmbyItem) = updateLibraryFilter(lib) {
+        it.copy(sortIdx = (it.sortIdx + 1) % LIBRARY_SORT_OPTIONS.size)
+    }
+
+    fun toggleSortOrder(lib: EmbyItem) = updateLibraryFilter(lib) {
+        it.copy(sortDesc = !it.sortDesc)
+    }
+
+    fun cycleYear(lib: EmbyItem) = updateLibraryFilter(lib) { f ->
+        val curIdx = YEAR_PRESETS.indexOfFirst { it.minYear == f.minYear && it.maxYear == f.maxYear }.coerceAtLeast(0)
+        val next = YEAR_PRESETS[(curIdx + 1) % YEAR_PRESETS.size]
+        f.copy(minYear = next.minYear, maxYear = next.maxYear)
+    }
+
+    fun cycleGenre(lib: EmbyItem) = updateLibraryFilter(lib) { f ->
+        if (libraryGenres.isEmpty()) return@updateLibraryFilter f
+        val opts = listOf("") + libraryGenres
+        val curIdx = opts.indexOf(f.genre).coerceAtLeast(0)
+        f.copy(genre = opts[(curIdx + 1) % opts.size])
+    }
+
+    fun toggleListView(lib: EmbyItem) {
+        val next = libraryFilter.copy(listView = !libraryFilter.listView)
+        libraryFilter = next
+        val srvKey = cfg.currentServer()?.displayName().orEmpty()
+        cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
+        store.save(cfg)
+    }
+
+    fun loadLibraryPage(lib: EmbyItem, reset: Boolean, force: Boolean) {
+        val c = client ?: return
+        if (!reset && (loadingMore || libraryItems.size >= libraryTotal)) return
+        viewModelScope.launch {
+            if (force) c.clearCache("libpage")
+            if (reset) loading = true else loadingMore = true
+            errorMsg = ""
+            runCatching {
+                val start = if (reset) 0 else libraryItems.size
+                val res = c.getLibraryItems(lib.id, libraryFilter, start, 50)
+                libraryTotal = res.totalRecordCount
+                libraryItems = if (reset) res.items else libraryItems + res.items
+                if (reset) focusedItem = libraryItems.firstOrNull()
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load library"
+            }
+            loading = false
+            loadingMore = false
+        }
+    }
+
+    fun runSearch(query: String) {
+        val c = client ?: return
+        searchQuery = query
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            loading = true
+            errorMsg = ""
+            runCatching {
+                searchResults = c.search(query, 40)
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Search failed"
+            }
+            loading = false
+        }
+    }
+
+    fun loadFavorites(force: Boolean) {
+        val c = client ?: return
+        viewModelScope.launch {
+            if (force) c.clearCache("favorites")
+            loading = true
+            errorMsg = ""
+            runCatching {
+                favoriteItems = c.getFavorites(80)
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load favorites"
+            }
+            loading = false
+        }
+    }
+
+    private fun loadDetail(item: EmbyItem) {
+        val c = client ?: return
+        detailItem = item
+        detailPlayback = null
+        detailSourceIdx = 0
+        detailAudioIdx = 0
+        detailSubIdx = 0
+        detailSeasons = emptyList()
+        detailSelectedSeasonIdx = 0
+        detailEpisodes = emptyList()
+        detailSimilar = emptyList()
+
+        viewModelScope.launch {
+            loading = true
+            errorMsg = ""
+            runCatching {
+                if (item.type == "Series") {
+                    val seasons = c.getSeasons(item.id)
+                    detailSeasons = seasons
+                    val firstSeason = seasons.firstOrNull()
+                    if (firstSeason != null) {
+                        detailEpisodes = c.getEpisodes(item.id, firstSeason.id)
+                    }
+                } else if (!item.isContainer()) {
+                    detailPlayback = c.getPlaybackInfo(item.id, useCache = true)
+                }
+                detailSimilar = c.getSimilar(item.id, 18)
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load details"
+            }
+            loading = false
+        }
+    }
+
+    fun selectSeason(seriesId: String, seasonIdx: Int) {
+        val season = detailSeasons.getOrNull(seasonIdx) ?: return
+        detailSelectedSeasonIdx = seasonIdx
+        viewModelScope.launch {
+            loading = true
+            runCatching {
+                detailEpisodes = client?.getEpisodes(seriesId, season.id).orEmpty()
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load episodes"
+            }
+            loading = false
+        }
+    }
+
+    fun toggleFavorite(item: EmbyItem) {
+        val c = client ?: return
+        val nextFav = !item.userData.isFavorite
+        viewModelScope.launch {
+            runCatching {
+                c.setFavorite(item.id, nextFav)
+                val updated = item.copy(userData = item.userData.copy(isFavorite = nextFav))
+                if (detailItem?.id == item.id) detailItem = updated
+                resumeItems = resumeItems.map { if (it.id == item.id) updated else it }
+                libraryItems = libraryItems.map { if (it.id == item.id) updated else it }
+                favoriteItems = if (nextFav) favoriteItems else favoriteItems.filterNot { it.id == item.id }
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Favorite update failed"
+            }
+        }
+    }
+
+    fun startPlayback(item: EmbyItem, useSelectedTracks: Boolean = false) {
+        val c = client ?: return
+        viewModelScope.launch {
+            loading = true
+            errorMsg = ""
+            runCatching {
+                val info = c.getPlaybackInfo(item.id, useCache = false)
+                val src = if (useSelectedTracks) {
+                    info.mediaSources.getOrElse(detailSourceIdx) { info.mediaSources.first() }
+                } else {
+                    info.mediaSources.first()
+                }
+                val audioStreamIdx = if (useSelectedTracks && detailAudioIdx > 0) {
+                    src.audioStreams().getOrNull(detailAudioIdx - 1)?.index ?: -1
+                } else -1
+
+                val subStream = if (useSelectedTracks && detailSubIdx >= 2) {
+                    src.subtitleStreams().getOrNull(detailSubIdx - 2)
+                } else null
+                val subStreamIdx = when {
+                    useSelectedTracks && detailSubIdx == 1 -> -2 // explicitly off
+                    subStream != null -> subStream.index
+                    else -> -1 // default
+                }
+                val extSubUrl = subStream?.let { c.buildExternalSubtitleUrl(it) }
+                val streamUrl = c.buildStreamUrl(item.id, src, info.playSessionId)
+
+                backStack.add(
+                    Screen.Player(
+                        item = item,
+                        source = src,
+                        playSessionId = info.playSessionId,
+                        streamUrl = streamUrl,
+                        audioIndex = audioStreamIdx,
+                        subtitleIndex = subStreamIdx,
+                        externalSubUrl = extSubUrl
+                    )
+                )
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to start playback"
+            }
+            loading = false
+        }
+    }
+
+    fun playNextEpisode(next: EmbyItem) {
+        if (backStack.lastOrNull() is Screen.Player) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+        startPlayback(next, useSelectedTracks = false)
+    }
+
+    fun onPlaybackExited() {
+        client?.clearCache("resume")
+        if (backStack.lastOrNull() is Screen.Player) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+        if (currentScreen is Screen.Home) {
+            loadHome(force = true)
+        }
+    }
+}

@@ -1,0 +1,237 @@
+package com.tosuite.kagetv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
+
+@Composable
+fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
+    val client = vm.client ?: return
+    val item = vm.detailItem ?: fallbackItem
+    val playFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(item.id) {
+        runCatching { playFocusRequester.requestFocus() }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KageColors.Bg)
+            .padding(horizontal = 36.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(bottom = 32.dp)
+    ) {
+        // Top Detail Header: Left Poster + Right Controls & Overview
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                AsyncImage(
+                    model = client.posterUrl(item, 420),
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(190.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KageColors.Surface)
+                        .border(1.dp, KageColors.Border, RoundedCornerShape(12.dp))
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = item.displayTitle(),
+                        color = KageColors.Text,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val y = item.year()
+                        if (y > 0) Text(y.toString(), color = KageColors.TextDim, fontSize = 14.sp)
+                        val r = item.ratingText()
+                        if (r.isNotBlank()) Text(r, color = KageColors.Rating, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        val mins = item.durationMinutes()
+                        if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 14.sp)
+                        if (item.genres.isNotEmpty()) {
+                            Text(item.genres.take(4).joinToString(" · "), color = KageColors.TextDim, fontSize = 14.sp)
+                        }
+                    }
+
+                    if (item.overview.isNotBlank()) {
+                        Text(
+                            text = item.overview,
+                            color = KageColors.Text,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    // Primary Actions (Default focus on Play!)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!item.isContainer()) {
+                            val playLabel = if (item.progressFraction() > 0.02f) I18n.t("btn_resume") else I18n.t("btn_play")
+                            TvChip(
+                                label = playLabel,
+                                active = true,
+                                onClick = { vm.startPlayback(item, useSelectedTracks = true) },
+                                modifier = Modifier.focusRequester(playFocusRequester)
+                            )
+                        } else if (vm.detailEpisodes.isNotEmpty()) {
+                            val firstEp = vm.detailEpisodes.firstOrNull { !it.userData.played } ?: vm.detailEpisodes.first()
+                            TvChip(
+                                label = "${I18n.t("btn_play")} (${firstEp.shortTitle()})",
+                                active = true,
+                                onClick = { vm.startPlayback(firstEp, useSelectedTracks = false) },
+                                modifier = Modifier.focusRequester(playFocusRequester)
+                            )
+                        }
+
+                        TvChip(
+                            label = if (item.userData.isFavorite) I18n.t("btn_fav_on") else I18n.t("btn_fav_off"),
+                            onClick = { vm.toggleFavorite(item) }
+                        )
+                    }
+
+                    // Source / Audio / Subtitle cyclers for playable items
+                    val playback = vm.detailPlayback
+                    if (!item.isContainer() && playback != null && playback.mediaSources.isNotEmpty()) {
+                        val src = playback.mediaSources.getOrElse(vm.detailSourceIdx) { playback.mediaSources.first() }
+                        val audios = src.audioStreams()
+                        val subs = src.subtitleStreams()
+
+                        val audioLabel = if (vm.detailAudioIdx == 0 || vm.detailAudioIdx > audios.size) {
+                            I18n.t("default_track")
+                        } else {
+                            audios[vm.detailAudioIdx - 1].label(I18n.t("tag_external"))
+                        }
+                        val subLabel = when {
+                            vm.detailSubIdx == 0 -> I18n.t("default_track")
+                            vm.detailSubIdx == 1 -> I18n.t("sub_off")
+                            vm.detailSubIdx - 2 in subs.indices -> subs[vm.detailSubIdx - 2].label(I18n.t("tag_external"))
+                            else -> I18n.t("default_track")
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvChip(
+                                label = "${I18n.t("lbl_source")}: ${src.displayLabel()}",
+                                onClick = {
+                                    vm.detailSourceIdx = (vm.detailSourceIdx + 1) % playback.mediaSources.size
+                                    vm.detailAudioIdx = 0
+                                    vm.detailSubIdx = 0
+                                }
+                            )
+                            TvChip(
+                                label = "${I18n.t("lbl_audio")}: $audioLabel",
+                                onClick = {
+                                    vm.detailAudioIdx = (vm.detailAudioIdx + 1) % (audios.size + 1)
+                                }
+                            )
+                            TvChip(
+                                label = "${I18n.t("lbl_subtitle")}: $subLabel",
+                                onClick = {
+                                    vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 2)
+                                }
+                            )
+                        }
+                    }
+
+                    if (vm.errorMsg.isNotBlank()) {
+                        Text(vm.errorMsg, color = KageColors.Error, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        // Seasons & Episodes (for Series)
+        if (item.type == "Series" && vm.detailSeasons.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (vm.detailSeasons.size > 1) {
+                        Text(I18n.t("sec_seasons"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(vm.detailSeasons, key = { _, s -> s.id }) { idx, season ->
+                                TvChip(
+                                    label = season.name,
+                                    active = idx == vm.detailSelectedSeasonIdx,
+                                    onClick = { vm.selectSeason(item.id, idx) }
+                                )
+                            }
+                        }
+                    }
+                    Text(I18n.t("sec_episodes"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            items(vm.detailEpisodes, key = { it.id }) { ep ->
+                CompactItemRow(
+                    item = ep,
+                    onClick = { vm.startPlayback(ep, useSelectedTracks = false) }
+                )
+            }
+        }
+
+        // More Like This
+        if (vm.detailSimilar.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(I18n.t("sec_similar"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(vm.detailSimilar, key = { it.id }) { sim ->
+                            PosterCard(
+                                item = sim,
+                                posterUrl = client.posterUrl(sim, 260),
+                                width = 126.dp,
+                                onClick = { vm.navigateTo(Screen.Detail(sim)) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

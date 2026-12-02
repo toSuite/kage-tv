@@ -1,0 +1,235 @@
+package com.tosuite.kagetv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.tosuite.kagetv.data.EmbyItem
+
+@Composable
+fun TvChip(
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> KageColors.Focus
+        active -> KageColors.Primary
+        else -> KageColors.Surface
+    }
+    val fg = if (focused || active) KageColors.OnFocus else KageColors.Text
+    val borderColor = if (focused) Color.White else KageColors.Border
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = if (focused || active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun PosterCard(
+    item: EmbyItem,
+    posterUrl: String,
+    width: Dp? = null,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val baseMod = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
+
+    Column(
+        modifier = baseMod
+            .scale(if (focused) 1.04f else 1f)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .background(KageColors.Surface)
+                .border(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    color = if (focused) KageColors.Focus else KageColors.Border,
+                    shape = shape
+                )
+        ) {
+            AsyncImage(
+                model = posterUrl,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Rating badge (top-right)
+            val rating = item.ratingText()
+            if (rating.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC1A1B26))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = rating,
+                        color = KageColors.Rating,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Watched / Favorite tag (top-left)
+            if (item.userData.isFavorite) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC1A1B26))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(text = "♥", color = KageColors.Error, fontSize = 11.sp)
+                }
+            }
+
+            // Progress bar (bottom)
+            val progress = item.progressFraction()
+            if (progress > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color(0x99000000))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .background(KageColors.Focus)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = item.shortTitle(),
+            color = if (focused) KageColors.Focus else KageColors.Text,
+            fontSize = 13.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        val y = item.year()
+        if (y > 0) {
+            Text(
+                text = y.toString(),
+                color = KageColors.TextDim,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun CompactItemRow(
+    item: EmbyItem,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) KageColors.Surface else KageColors.SurfaceAlt)
+            .border(if (focused) 2.dp else 1.dp, if (focused) KageColors.Focus else KageColors.Border, shape)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val favPrefix = if (item.userData.isFavorite) "♥ " else ""
+        Text(
+            text = favPrefix + item.displayTitle(),
+            color = if (focused) KageColors.Focus else KageColors.Text,
+            fontSize = 15.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val y = item.year()
+            if (y > 0) Text(text = y.toString(), color = KageColors.TextDim, fontSize = 13.sp)
+            val r = item.ratingText()
+            if (r.isNotBlank()) Text(text = r, color = KageColors.Rating, fontSize = 13.sp)
+            val mins = item.durationMinutes()
+            if (mins > 0) Text(text = "${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+        }
+    }
+}

@@ -1,0 +1,386 @@
+package com.tosuite.kagetv.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+data class SortOption(val labelKey: String, val sortBy: String)
+
+val LIBRARY_SORT_OPTIONS = listOf(
+    SortOption("sort_date_added", "DateCreated,SortName"),
+    SortOption("sort_year", "PremiereDate,ProductionYear,SortName"),
+    SortOption("sort_rating", "CommunityRating,SortName"),
+    SortOption("sort_name", "SortName"),
+    SortOption("sort_random", "Random")
+)
+
+data class YearPreset(val labelKey: String, val minYear: Int, val maxYear: Int)
+
+val YEAR_PRESETS = listOf(
+    YearPreset("year_all", 0, 0),
+    YearPreset("year_recent3", 2024, 2026),
+    YearPreset("year_2020s", 2020, 2026),
+    YearPreset("year_2010s", 2010, 2019),
+    YearPreset("year_2000s", 2000, 2009),
+    YearPreset("year_1990s", 1990, 1999),
+    YearPreset("year_pre1990", 0, 1989)
+)
+
+class EmbyClient(
+    private val context: Context,
+    private val cfg: AppConfig,
+    private val srv: ServerConfig
+) {
+    val baseUrl: String = srv.url.trimEnd('/')
+    val userAgent: String = srv.userAgent.ifBlank { cfg.userAgent }
+    val token: String = srv.token
+    val userId: String = srv.userId
+
+    val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val cacheRoot: File by lazy {
+        val hash = sha256("$baseUrl|$userId").take(12)
+        File(File(context.cacheDir, "api_cache"), hash).apply { mkdirs() }
+    }
+
+    private fun authHeader(): String {
+        val base = """MediaBrowser Client="${cfg.clientName}", Device="${cfg.deviceName}", DeviceId="${cfg.deviceId}", Version="${cfg.clientVersion}""""
+        return if (token.isNotBlank()) """$base, Token="$token"""" else base
+    }
+
+    private fun sha256(s: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        return md.digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun cacheFile(ns: String, key: String): File {
+        val dir = File(cacheRoot, ns).apply { mkdirs() }
+        return File(dir, "${sha256(key)}.json")
+    }
+
+    private inline fun <reified T> readCache(ns: String, key: String, ttlMs: Long): T? {
+        val f = cacheFile(ns, key)
+        if (!f.exists()) return null
+        if (System.currentTimeMillis() - f.lastModified() > ttlMs) return null
+        return runCatching { json.decodeFromString<T>(f.readText()) }.getOrNull()
+    }
+
+    private inline fun <reified T> writeCache(ns: String, key: String, value: T) {
+        runCatching {
+            cacheFile(ns, key).writeText(json.encodeToString(value))
+        }
+    }
+
+    fun clearCache(namespace: String = "") {
+        runCatching {
+            if (namespace.isBlank()) {
+                cacheRoot.deleteRecursively()
+                cacheRoot.mkdirs()
+            } else {
+                File(cacheRoot, namespace).deleteRecursively()
+            }
+        }
+    }
+
+    private suspend fun requestRaw(
+        method: String,
+        path: String,
+        query: Map<String, String> = emptyMap(),
+        bodyJson: String? = null,
+        tryEmbyPrefix: Boolean = true
+    ): String = withContext(Dispatchers.IO) {
+        val candidates = if (tryEmbyPrefix && !path.startsWith("/emby/")) {
+            listOf("/emby$path", path)
+        } else {
+            listOf(path)
+        }
+        var lastError: Exception? = null
+        for (p in candidates) {
+            val urlBuilder = (baseUrl + p).toHttpUrlOrNull()?.newBuilder()
+                ?: throw IllegalArgumentException("Invalid server URL: $baseUrl")
+            query.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
+            val reqBuilder = Request.Builder()
+                .url(urlBuilder.build())
+                .header("User-Agent", userAgent)
+                .header("X-Emby-Authorization", authHeader())
+                .header("Accept", "application/json")
+            if (token.isNotBlank()) {
+                reqBuilder.header("X-Emby-Token", token)
+            }
+            val reqBody = bodyJson?.toRequestBody("application/json; charset=utf-8".toMediaType())
+                ?: if (method == "POST") "".toRequestBody("application/json".toMediaType()) else null
+            reqBuilder.method(method, reqBody)
+
+            try {
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) return@withContext text
+                    if (resp.code == 404 && p.startsWith("/emby/")) {
+                        lastError = RuntimeException("HTTP ${resp.code}: $text")
+                        continue
+                    }
+                    throw RuntimeException("HTTP ${resp.code}: ${text.take(180)}")
+                }
+            } catch (e: Exception) {
+                lastError = e
+                if (p.startsWith("/emby/")) continue
+                throw e
+            }
+        }
+        throw lastError ?: RuntimeException("Request failed")
+    }
+
+    suspend fun authenticate(username: String, password: String): AuthResponse {
+        val payload = """{"Username":${json.encodeToString(username)},"Pw":${json.encodeToString(password)}}"""
+        val raw = requestRaw("POST", "/Users/AuthenticateByName", bodyJson = payload)
+        return json.decodeFromString(raw)
+    }
+
+    suspend fun getResume(limit: Int = 20): List<EmbyItem> {
+        val ttl = 30_000L
+        readCache<ItemsResponse>("resume", "resume_$limit", ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Users/$userId/Items/Resume",
+            mapOf(
+                "Limit" to limit.toString(),
+                "Recursive" to "true",
+                "MediaTypes" to "Video",
+                "Fields" to "Overview,UserData,MediaSources,Genres,OriginalTitle"
+            )
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("resume", "resume_$limit", res)
+        return res.items
+    }
+
+    suspend fun getLibraries(): List<EmbyItem> {
+        val ttl = 7L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("views", "views", ttl)?.let { return it.items }
+        val raw = requestRaw("GET", "/Users/$userId/Views")
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("views", "views", res)
+        return res.items
+    }
+
+    suspend fun getLibraryItems(
+        libraryId: String,
+        filter: LibraryFilter,
+        startIndex: Int,
+        limit: Int = 50
+    ): ItemsResponse {
+        val sortOpt = LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }
+        val sortOrder = if (filter.sortDesc) "Descending" else "Ascending"
+        val cacheKey = "$libraryId|${sortOpt.sortBy}|$sortOrder|${filter.minYear}|${filter.maxYear}|${filter.genre}|$startIndex|$limit"
+        val ttl = 3L * 24 * 3600 * 1000
+        if (sortOpt.sortBy != "Random") {
+            readCache<ItemsResponse>("libpage", cacheKey, ttl)?.let { return it }
+        }
+        val query = mutableMapOf(
+            "ParentId" to libraryId,
+            "SortBy" to sortOpt.sortBy,
+            "SortOrder" to sortOrder,
+            "StartIndex" to startIndex.toString(),
+            "Limit" to limit.toString(),
+            "Recursive" to "true",
+            "IncludeItemTypes" to "Movie,Series,Video,BoxSet",
+            "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,PremiereDate,CommunityRating"
+        )
+        if (filter.genre.isNotBlank()) {
+            query["Genres"] = filter.genre
+        }
+        if (filter.minYear > 0 || filter.maxYear > 0) {
+            val from = if (filter.minYear > 0) filter.minYear else 1900
+            val to = if (filter.maxYear > 0) filter.maxYear else 2030
+            query["Years"] = (from..to).joinToString(",")
+        }
+        val raw = requestRaw("GET", "/Users/$userId/Items", query)
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        if (sortOpt.sortBy != "Random") {
+            writeCache("libpage", cacheKey, res)
+        }
+        return res
+    }
+
+    suspend fun getGenres(libraryId: String): List<String> {
+        val ttl = 7L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("genres", libraryId, ttl)?.let { return it.items.map { i -> i.name } }
+        val raw = requestRaw(
+            "GET",
+            "/Genres",
+            mapOf("UserId" to userId, "ParentId" to libraryId, "Recursive" to "true")
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("genres", libraryId, res)
+        return res.items.map { it.name }.filter { it.isNotBlank() }
+    }
+
+    suspend fun search(keyword: String, limit: Int = 40): List<EmbyItem> {
+        val key = keyword.trim().lowercase()
+        val ttl = 3L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("search", "$key|$limit", ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Users/$userId/Items",
+            mapOf(
+                "SearchTerm" to keyword.trim(),
+                "Recursive" to "true",
+                "IncludeItemTypes" to "Movie,Series,BoxSet,Video",
+                "Limit" to limit.toString(),
+                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,CommunityRating"
+            )
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("search", "$key|$limit", res)
+        return res.items
+    }
+
+    suspend fun getFavorites(limit: Int = 80): List<EmbyItem> {
+        val ttl = 24L * 3600 * 1000
+        readCache<ItemsResponse>("favorites", "fav_$limit", ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Users/$userId/Items",
+            mapOf(
+                "Filters" to "IsFavorite",
+                "Recursive" to "true",
+                "IncludeItemTypes" to "Movie,Series,Episode,Video",
+                "Limit" to limit.toString(),
+                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,CommunityRating"
+            )
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("favorites", "fav_$limit", res)
+        return res.items
+    }
+
+    suspend fun setFavorite(itemId: String, favorite: Boolean) {
+        val method = if (favorite) "POST" else "DELETE"
+        requestRaw(method, "/Users/$userId/FavoriteItems/$itemId")
+        clearCache("favorites")
+    }
+
+    suspend fun getSeasons(seriesId: String): List<EmbyItem> {
+        val ttl = 7L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("seasons", seriesId, ttl)?.let { return it.items }
+        val raw = requestRaw("GET", "/Shows/$seriesId/Seasons", mapOf("UserId" to userId, "Fields" to "UserData"))
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("seasons", seriesId, res)
+        return res.items
+    }
+
+    suspend fun getEpisodes(seriesId: String, seasonId: String = ""): List<EmbyItem> {
+        val ttl = 7L * 24 * 3600 * 1000
+        val key = "$seriesId|$seasonId"
+        readCache<ItemsResponse>("episodes", key, ttl)?.let { return it.items }
+        val query = mutableMapOf("UserId" to userId, "Fields" to "Overview,UserData,MediaSources")
+        if (seasonId.isNotBlank()) query["SeasonId"] = seasonId
+        val raw = requestRaw("GET", "/Shows/$seriesId/Episodes", query)
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("episodes", key, res)
+        return res.items
+    }
+
+    suspend fun getNextEpisode(current: EmbyItem): EmbyItem? {
+        if (current.type != "Episode" || current.seriesId.isBlank()) return null
+        fun findAfter(list: List<EmbyItem>): EmbyItem? {
+            val idx = list.indexOfFirst { it.id == current.id }
+            return if (idx >= 0 && idx + 1 < list.size) list[idx + 1] else null
+        }
+        runCatching {
+            val raw = requestRaw(
+                "GET",
+                "/Shows/${current.seriesId}/Episodes",
+                mapOf("UserId" to userId, "AdjacentTo" to current.id, "Fields" to "Overview,UserData,MediaSources")
+            )
+            val adj = json.decodeFromString<ItemsResponse>(raw)
+            findAfter(adj.items)?.let { return it }
+        }
+        val all = getEpisodes(current.seriesId, "")
+        return findAfter(all)
+    }
+
+    suspend fun getSimilar(itemId: String, limit: Int = 18): List<EmbyItem> {
+        val ttl = 7L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("similar", "$itemId|$limit", ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Items/$itemId/Similar",
+            mapOf("UserId" to userId, "Limit" to limit.toString(), "Fields" to "Overview,UserData,ProductionYear,CommunityRating")
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("similar", "$itemId|$limit", res)
+        return res.items
+    }
+
+    suspend fun getPlaybackInfo(itemId: String, useCache: Boolean = false): PlaybackInfoResponse {
+        val ttl = 7L * 24 * 3600 * 1000
+        if (useCache) {
+            readCache<PlaybackInfoResponse>("playinfo", itemId, ttl)?.let { return it }
+        }
+        val raw = requestRaw("POST", "/Items/$itemId/PlaybackInfo", mapOf("UserId" to userId), bodyJson = "{}")
+        val res = json.decodeFromString<PlaybackInfoResponse>(raw)
+        writeCache("playinfo", itemId, res)
+        return res
+    }
+
+    fun posterUrl(item: EmbyItem, maxWidth: Int = 260): String {
+        val targetId = if (item.type == "Episode" && item.seriesId.isNotBlank()) item.seriesId else item.id
+        return "$baseUrl/emby/Items/$targetId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+    }
+
+    fun buildStreamUrl(itemId: String, source: MediaSource, playSessionId: String): String {
+        if (source.directStreamUrl.isNotBlank()) {
+            val full = if (source.directStreamUrl.startsWith("http")) {
+                source.directStreamUrl
+            } else {
+                baseUrl + source.directStreamUrl
+            }
+            return if ("api_key=" in full) full else {
+                val sep = if ("?" in full) "&" else "?"
+                "$full${sep}api_key=$token"
+            }
+        }
+        return "$baseUrl/emby/Videos/$itemId/stream?Static=true&MediaSourceId=${source.id}&PlaySessionId=$playSessionId&api_key=$token"
+    }
+
+    fun buildExternalSubtitleUrl(stream: MediaStream): String? {
+        if (!stream.isExternal || stream.deliveryUrl.isBlank()) return null
+        val full = if (stream.deliveryUrl.startsWith("http")) stream.deliveryUrl else baseUrl + stream.deliveryUrl
+        return if ("api_key=" in full) full else {
+            val sep = if ("?" in full) "&" else "?"
+            "$full${sep}api_key=$token"
+        }
+    }
+
+    suspend fun reportPlaying(state: PlaybackStatePayload) {
+        runCatching { requestRaw("POST", "/Sessions/Playing", bodyJson = json.encodeToString(state)) }
+    }
+
+    suspend fun reportProgress(state: PlaybackStatePayload) {
+        runCatching { requestRaw("POST", "/Sessions/Playing/Progress", bodyJson = json.encodeToString(state)) }
+    }
+
+    suspend fun reportStopped(state: PlaybackStatePayload) {
+        runCatching { requestRaw("POST", "/Sessions/Playing/Stopped", bodyJson = json.encodeToString(state)) }
+    }
+}

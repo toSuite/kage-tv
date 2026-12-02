@@ -1,0 +1,187 @@
+package com.tosuite.kagetv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.LIBRARY_SORT_OPTIONS
+import com.tosuite.kagetv.data.YEAR_PRESETS
+
+@Composable
+fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
+    val client = vm.client ?: return
+    val filter = vm.libraryFilter
+    val sortLabel = I18n.t(LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }.labelKey)
+    val orderArrow = if (filter.sortDesc) "↓" else "↑"
+    val yearPreset = YEAR_PRESETS.firstOrNull { it.minYear == filter.minYear && it.maxYear == filter.maxYear }
+    val yearLabel = if (yearPreset != null) I18n.t(yearPreset.labelKey) else "${filter.minYear}-${filter.maxYear}"
+    val genreLabel = filter.genre.ifBlank { I18n.t("genre_all") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KageColors.Bg)
+            .padding(horizontal = 32.dp, vertical = 18.dp)
+    ) {
+        // Permanent Top Filter Bar (D-Pad ↑ reaches instant filtering)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "▸ ${library.name}",
+                    color = KageColors.Accent,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "(${vm.libraryItems.size}/${vm.libraryTotal})",
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvChip(label = "$sortLabel $orderArrow", active = true, onClick = { vm.cycleSort(library) })
+                TvChip(label = orderArrow, onClick = { vm.toggleSortOrder(library) })
+                TvChip(
+                    label = yearLabel,
+                    active = filter.minYear > 0 || filter.maxYear > 0,
+                    onClick = { vm.cycleYear(library) }
+                )
+                TvChip(
+                    label = genreLabel,
+                    active = filter.genre.isNotBlank(),
+                    onClick = { vm.cycleGenre(library) }
+                )
+                TvChip(
+                    label = if (filter.listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
+                    onClick = { vm.toggleListView(library) }
+                )
+                TvChip(
+                    label = I18n.t("btn_refresh"),
+                    onClick = { vm.loadLibraryPage(library, reset = true, force = true) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Quiet 2-line focused preview bar (zero heavy backdrop loading)
+        val preview = vm.focusedItem
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(KageColors.SurfaceAlt)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (preview != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = preview.displayTitle(),
+                        color = KageColors.Text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    val rating = preview.ratingText()
+                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                    val mins = preview.durationMinutes()
+                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+                    if (preview.genres.isNotEmpty()) {
+                        Text(preview.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    text = preview.overview.replace('\n', ' ').ifBlank { " " },
+                    color = KageColors.TextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                Text(
+                    text = if (vm.loading) I18n.t("loading") else I18n.t("empty"),
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+                Text(" ", fontSize = 12.sp)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (vm.errorMsg.isNotBlank()) {
+            Text(vm.errorMsg, color = KageColors.Error, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // Body: Ultra-light 6-column Poster Grid OR Compact List
+        if (filter.listView) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                itemsIndexed(vm.libraryItems, key = { _, it -> it.id }) { idx, item ->
+                    if (idx >= vm.libraryItems.size - 8) {
+                        vm.loadLibraryPage(library, reset = false, force = false)
+                    }
+                    CompactItemRow(
+                        item = item,
+                        onFocused = { vm.focusedItem = item },
+                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                    )
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+            ) {
+                itemsIndexed(vm.libraryItems, key = { _, it -> it.id }) { idx, item ->
+                    if (idx >= vm.libraryItems.size - 12) {
+                        vm.loadLibraryPage(library, reset = false, force = false)
+                    }
+                    PosterCard(
+                        item = item,
+                        posterUrl = client.posterUrl(item, 260),
+                        onFocused = { vm.focusedItem = item },
+                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                    )
+                }
+            }
+        }
+    }
+}
