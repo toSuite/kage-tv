@@ -157,8 +157,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .experimentalParseSubtitlesDuringExtraction(false)
+
         ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .build()
             .apply {
                 setMediaItem(buildMediaItem(args.streamUrl, args.externalSubUrl))

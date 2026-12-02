@@ -38,7 +38,9 @@ class MainActivity : ComponentActivity() {
                         is Screen.Search -> SearchScreen(vm)
                         is Screen.Favorites -> FavoritesScreen(vm)
                         is Screen.Settings -> SettingsScreen(vm)
-                        is Screen.Player -> PlayerScreen(vm, screen)
+                        is Screen.Player -> key(screen.item.id, screen.streamUrl) {
+                            PlayerScreen(vm, screen)
+                        }
                     }
                 }
             }
