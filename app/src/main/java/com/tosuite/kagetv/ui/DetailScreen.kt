@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,22 +12,27 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,18 +47,38 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     val client = vm.client ?: return
     val item = vm.detailItem ?: fallbackItem
     val playFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var primaryActionFocused by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(item.id) {
+        listState.scrollToItem(0, 0)
         runCatching { playFocusRequester.requestFocus() }
     }
 
+    LaunchedEffect(primaryActionFocused) {
+        if (primaryActionFocused) {
+            listState.animateScrollToItem(0, 0)
+            snapshotFlow {
+                Triple(
+                    listState.isScrollInProgress,
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset
+                )
+            }.collect { (scrolling, index, offset) ->
+                if (!scrolling && (index != 0 || offset != 0)) {
+                    listState.animateScrollToItem(0, 0)
+                }
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(KageColors.Bg)
-            .padding(horizontal = 36.dp, vertical = 22.dp),
+            .background(KageColors.Bg),
         verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+        contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 22.dp, bottom = 32.dp)
     ) {
         // Top Detail Header: Left Poster + Right Controls & Overview
         item {
@@ -104,15 +130,19 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                             color = KageColors.Text,
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = if (primaryActionFocused) 10 else 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.animateContentSize()
                         )
                     }
 
                     Spacer(Modifier.height(4.dp))
 
                     // Primary Actions (Default focus on Play!)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.onFocusChanged { primaryActionFocused = it.hasFocus },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         if (!item.isContainer()) {
                             val playLabel = if (item.progressFraction() > 0.02f) I18n.t("btn_resume") else I18n.t("btn_play")
                             TvChip(
