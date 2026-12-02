@@ -211,6 +211,7 @@ fun EpisodeCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
+    val epTag = if (episode.indexNumber > 0) String.format("E%02d", episode.indexNumber) else episode.shortTitle()
     val borderColor = when {
         focused -> KageColors.Focus
         active -> KageColors.Primary
@@ -243,7 +244,6 @@ fun EpisodeCard(
             )
 
             // Top-left episode number badge (e.g. E01)
-            val epTag = if (episode.indexNumber > 0) String.format("E%02d", episode.indexNumber) else episode.shortTitle()
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
