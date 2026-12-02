@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
 
 @Composable
 fun TvChip(
@@ -188,13 +189,20 @@ fun PosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        val y = item.year()
-        if (y > 0) {
+        val subMeta = buildList {
+            val y = item.year()
+            if (y > 0) add(y.toString())
+            if (item.type == "Series" && item.recursiveItemCount > 0) {
+                add(I18n.tf("ep_count", item.recursiveItemCount))
+            }
+        }.joinToString(" · ")
+        if (subMeta.isNotBlank()) {
             Text(
-                text = y.toString(),
+                text = subMeta,
                 color = KageColors.TextDim,
                 fontSize = 11.sp,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -310,12 +318,13 @@ fun EpisodeCard(
 fun CompactItemRow(
     item: EmbyItem,
     onFocused: () -> Unit = {},
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(if (focused) KageColors.Surface else KageColors.SurfaceAlt)
@@ -341,6 +350,9 @@ fun CompactItemRow(
         )
         Spacer(Modifier.width(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (item.type == "Series" && item.recursiveItemCount > 0) {
+                Text(text = I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+            }
             val y = item.year()
             if (y > 0) Text(text = y.toString(), color = KageColors.TextDim, fontSize = 13.sp)
             val r = item.ratingText()

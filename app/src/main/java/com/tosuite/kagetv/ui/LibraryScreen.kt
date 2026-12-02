@@ -14,13 +14,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +43,24 @@ import com.tosuite.kagetv.data.YEAR_PRESETS
 fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     val client = vm.client ?: return
     val filter = vm.libraryFilter
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = vm.libraryScrollIndex,
+        initialFirstVisibleItemScrollOffset = vm.libraryScrollOffset
+    )
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = vm.libraryScrollIndex,
+        initialFirstVisibleItemScrollOffset = vm.libraryScrollOffset
+    )
+    val restoreFocusRequester = remember { FocusRequester() }
+    var focusRestored by remember(library.id, filter.listView) { mutableStateOf(false) }
+
+    LaunchedEffect(vm.libraryItems.size, filter.listView) {
+        if (!focusRestored && vm.libraryItems.isNotEmpty() && vm.focusedItem != null) {
+            focusRestored = true
+            runCatching { restoreFocusRequester.requestFocus() }
+        }
+    }
+
     val sortLabel = I18n.t(LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }.labelKey)
     val orderArrow = if (filter.sortDesc) "↓" else "↑"
     val yearPreset = YEAR_PRESETS.firstOrNull { it.minYear == filter.minYear && it.maxYear == filter.maxYear }
@@ -114,6 +141,9 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     )
                     val rating = preview.ratingText()
                     if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                    if (preview.type == "Series" && preview.recursiveItemCount > 0) {
+                        Text(I18n.tf("ep_count", preview.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+                    }
                     val mins = preview.durationMinutes()
                     if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
                     if (preview.genres.isNotEmpty()) {
@@ -145,8 +175,10 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         }
 
         // Body: Ultra-light 6-column Poster Grid OR Compact List
+        val targetFocusId = vm.focusedItem?.id
         if (filter.listView) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
@@ -155,15 +187,23 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     if (idx >= vm.libraryItems.size - 8) {
                         vm.loadLibraryPage(library, reset = false, force = false)
                     }
+                    val itemMod = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
                     CompactItemRow(
                         item = item,
                         onFocused = { vm.focusedItem = item },
-                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                        onClick = {
+                            vm.focusedItem = item
+                            vm.libraryScrollIndex = listState.firstVisibleItemIndex
+                            vm.libraryScrollOffset = listState.firstVisibleItemScrollOffset
+                            vm.navigateTo(Screen.Detail(item))
+                        },
+                        modifier = itemMod
                     )
                 }
             }
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(6),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -174,11 +214,18 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     if (idx >= vm.libraryItems.size - 12) {
                         vm.loadLibraryPage(library, reset = false, force = false)
                     }
+                    val itemMod = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
                     PosterCard(
                         item = item,
                         posterUrl = client.posterUrl(item, 260),
                         onFocused = { vm.focusedItem = item },
-                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                        onClick = {
+                            vm.focusedItem = item
+                            vm.libraryScrollIndex = gridState.firstVisibleItemIndex
+                            vm.libraryScrollOffset = gridState.firstVisibleItemScrollOffset
+                            vm.navigateTo(Screen.Detail(item))
+                        },
+                        modifier = itemMod
                     )
                 }
             }

@@ -108,6 +108,8 @@ data class EmbyItem(
     @SerialName("RunTimeTicks") val runTimeTicks: Long = 0L,
     @SerialName("Overview") val overview: String = "",
     @SerialName("CollectionType") val collectionType: String = "",
+    @SerialName("RecursiveItemCount") val recursiveItemCount: Int = 0,
+    @SerialName("ChildCount") val childCount: Int = 0,
     @SerialName("UserData") val userData: UserData = UserData(),
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList()
 ) {

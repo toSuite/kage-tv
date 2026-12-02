@@ -193,7 +193,7 @@ class EmbyClient(
     ): ItemsResponse {
         val sortOpt = LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }
         val sortOrder = if (filter.sortDesc) "Descending" else "Ascending"
-        val cacheKey = "$libraryId|${sortOpt.sortBy}|$sortOrder|${filter.minYear}|${filter.maxYear}|${filter.genre}|$startIndex|$limit"
+        val cacheKey = "v2|$libraryId|${sortOpt.sortBy}|$sortOrder|${filter.minYear}|${filter.maxYear}|${filter.genre}|$startIndex|$limit"
         val ttl = 3L * 24 * 3600 * 1000
         if (sortOpt.sortBy != "Random") {
             readCache<ItemsResponse>("libpage", cacheKey, ttl)?.let { return it }
@@ -206,7 +206,7 @@ class EmbyClient(
             "Limit" to limit.toString(),
             "Recursive" to "true",
             "IncludeItemTypes" to "Movie,Series,Video,BoxSet",
-            "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,PremiereDate,CommunityRating"
+            "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,PremiereDate,CommunityRating,RecursiveItemCount,ChildCount"
         )
         if (filter.genre.isNotBlank()) {
             query["Genres"] = filter.genre

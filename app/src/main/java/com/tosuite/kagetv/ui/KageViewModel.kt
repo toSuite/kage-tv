@@ -68,6 +68,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var libraryFilter by mutableStateOf(LibraryFilter())
     var libraryGenres by mutableStateOf<List<String>>(emptyList())
     var focusedItem by mutableStateOf<EmbyItem?>(null)
+    var libraryScrollIndex by mutableStateOf(0)
+    var libraryScrollOffset by mutableStateOf(0)
     var loadingMore by mutableStateOf(false)
 
     // Search & Favorites
@@ -258,6 +260,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         libraryItems = emptyList()
         libraryTotal = 0
         focusedItem = null
+        libraryScrollIndex = 0
+        libraryScrollOffset = 0
         loadLibraryPage(lib, reset = true, force = false)
         viewModelScope.launch {
             runCatching {
@@ -269,6 +273,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     fun updateLibraryFilter(lib: EmbyItem, transform: (LibraryFilter) -> LibraryFilter) {
         val next = transform(libraryFilter)
         libraryFilter = next
+        libraryScrollIndex = 0
+        libraryScrollOffset = 0
         val srvKey = cfg.currentServer()?.displayName().orEmpty()
         cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
         store.save(cfg)
