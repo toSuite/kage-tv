@@ -71,6 +71,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         else -> null
     }
     val playFocusRequester = remember { FocusRequester() }
+    val collectionFocusRequester = remember { FocusRequester() }
     val expandedFirstPersonRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     var initialPlayFocused by remember(fallbackItem.id) { mutableStateOf(false) }
@@ -81,11 +82,21 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     var pendingFocusExpandedCast by remember(item.id) { mutableStateOf(false) }
     val keepTopPinned = (headerFocused || episodesSectionFocused) && !pendingFocusExpandedCast
 
-    LaunchedEffect(item.id, playableTarget?.id) {
-        if (!initialPlayFocused && playableTarget != null) {
-            listState.scrollToItem(0, 0)
-            if (playFocusRequester.requestFocusSafely()) {
-                initialPlayFocused = true
+    LaunchedEffect(item.id, playableTarget?.id, vm.detailCollectionItems.size) {
+        if (!initialPlayFocused) {
+            when {
+                playableTarget != null -> {
+                    listState.scrollToItem(0, 0)
+                    if (playFocusRequester.requestFocusSafely()) {
+                        initialPlayFocused = true
+                    }
+                }
+                vm.detailCollectionItems.isNotEmpty() -> {
+                    listState.scrollToItem(0, 0)
+                    if (collectionFocusRequester.requestFocusSafely()) {
+                        initialPlayFocused = true
+                    }
+                }
             }
         }
     }
@@ -394,6 +405,41 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                             }
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // BoxSet / Collection child items horizontal strip
+            if (vm.detailCollectionItems.isNotEmpty()) {
+                item {
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { episodesSectionFocused = it.hasFocus },
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${I18n.t("sec_collection")} (${vm.detailCollectionItems.size})",
+                                color = KageColors.Text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                itemsIndexed(vm.detailCollectionItems, key = { _, it -> it.id }) { idx, child ->
+                                    PosterCard(
+                                        item = child,
+                                        posterUrl = client.posterUrl(child, 260),
+                                        width = 138.dp,
+                                        onClick = { vm.navigateTo(Screen.Detail(child)) },
+                                        modifier = if (idx == 0) Modifier.focusRequester(collectionFocusRequester) else Modifier
+                                    )
                                 }
                             }
                         }

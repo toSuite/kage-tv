@@ -319,6 +319,24 @@ class EmbyClient(
         return res.items
     }
 
+    suspend fun getCollectionItems(parentId: String): List<EmbyItem> {
+        val ttl = 30L * 60 * 1000
+        readCache<ItemsResponse>("collection", parentId, ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Users/$userId/Items",
+            mapOf(
+                "ParentId" to parentId,
+                "SortBy" to "PremiereDate,ProductionYear,SortName",
+                "SortOrder" to "Ascending",
+                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,PremiereDate,CommunityRating,RecursiveItemCount"
+            )
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("collection", parentId, res)
+        return res.items
+    }
+
     suspend fun getEpisodes(seriesId: String, seasonId: String = ""): List<EmbyItem> {
         val ttl = 7L * 24 * 3600 * 1000
         val key = "$seriesId|$seasonId"

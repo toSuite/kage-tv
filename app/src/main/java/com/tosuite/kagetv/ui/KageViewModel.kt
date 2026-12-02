@@ -134,6 +134,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailSeasons by mutableStateOf<List<EmbyItem>>(emptyList())
     var detailSelectedSeasonIdx by mutableStateOf(0)
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
+    var detailCollectionItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var personWorks by mutableStateOf<List<EmbyItem>>(emptyList())
     var personWorksPersonId by mutableStateOf("")
     private val personWorksStates = mutableMapOf<String, LocalCollectionUiState>()
@@ -498,6 +499,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailSeasons = emptyList()
         detailSelectedSeasonIdx = 0
         detailEpisodes = emptyList()
+        detailCollectionItems = emptyList()
 
         viewModelScope.launch {
             loading = true
@@ -567,6 +569,13 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                                 applyDetailTracksForItem(item, info.mediaSources)
                             }
                         }
+                    }
+                    item.isContainer() -> {
+                        // BoxSet / Collection / Folder: load full metadata + child items
+                        runCatching { c.getItem(item.id) }.onSuccess { full ->
+                            detailItem = full.copy(userData = item.userData)
+                        }
+                        detailCollectionItems = c.getCollectionItems(item.id)
                     }
                     else -> Unit
                 }
