@@ -805,7 +805,9 @@ fun FocusedItemPreviewBar(
     ) {
         if (item != null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -872,11 +874,18 @@ fun FocusedItemPreviewBar(
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
-            Text(
-                text = if (loading) I18n.t("loading") else I18n.t("empty"),
-                color = KageColors.TextDim,
-                fontSize = 13.sp
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = if (loading) I18n.t("loading") else I18n.t("empty"),
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+            }
             Text(" ", fontSize = 12.sp)
         }
     }
