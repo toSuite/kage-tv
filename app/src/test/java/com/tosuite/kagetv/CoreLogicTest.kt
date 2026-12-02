@@ -18,8 +18,10 @@ import com.tosuite.kagetv.data.filterAndSortWorks
 import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.resolveTrackSelection
 import com.tosuite.kagetv.data.upsertSearchEntry
+import com.tosuite.kagetv.ui.GridDirection
 import com.tosuite.kagetv.ui.Screen
 import com.tosuite.kagetv.ui.buildBreadcrumbSegments
+import com.tosuite.kagetv.ui.computeGridNextIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -247,5 +249,25 @@ class CoreLogicTest {
         // Adding a 4th distinct query evicts the oldest ("Matrix")
         list = upsertSearchEntry(list, "Patlabor", listOf(EmbyItem(id = "5", name = "Patlabor")), maxEntries = 3)
         assertEquals(listOf("Patlabor", "nolan", "Ghibli"), list.map { it.query })
+    }
+
+    @Test
+    fun computeGridNextIndex_navigatesColumnsAndWrapsRows() {
+        // 14 items in 6 columns: Row 0 [0..5], Row 1 [6..11], Row 2 [12..13]
+        assertEquals(8, computeGridNextIndex(2, 14, 6, GridDirection.DOWN))
+        assertEquals(2, computeGridNextIndex(8, 14, 6, GridDirection.UP))
+        // Row 0 UP -> null (return to filter bar)
+        assertNull(computeGridNextIndex(3, 14, 6, GridDirection.UP))
+        // Row 1 col 4 (idx 10) DOWN onto partial Row 2 -> clamps to last item (13)
+        assertEquals(13, computeGridNextIndex(10, 14, 6, GridDirection.DOWN))
+        // Row 2 DOWN -> null
+        assertNull(computeGridNextIndex(12, 14, 6, GridDirection.DOWN))
+        // Left on first column (idx 6) wraps to previous row last item (5)
+        assertEquals(5, computeGridNextIndex(6, 14, 6, GridDirection.LEFT))
+        assertNull(computeGridNextIndex(0, 14, 6, GridDirection.LEFT))
+        // Right on last column (idx 5) wraps to next row first item (6)
+        assertEquals(6, computeGridNextIndex(5, 14, 6, GridDirection.RIGHT))
+        // Right on non-edge column -> null (handled natively)
+        assertNull(computeGridNextIndex(4, 14, 6, GridDirection.RIGHT))
     }
 }

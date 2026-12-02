@@ -466,7 +466,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     fun runSearch(query: String) {
         val c = client ?: return
         val clean = query.trim()
-        searchQuery = clean
+        searchQuery = ""
         if (clean.isBlank()) return
         viewModelScope.launch {
             loading = true

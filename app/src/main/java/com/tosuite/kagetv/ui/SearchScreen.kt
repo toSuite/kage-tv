@@ -112,7 +112,13 @@ fun SearchScreen(vm: KageViewModel) {
                     placeholder = { Text(I18n.t("search_hint"), color = KageColors.TextDim, fontSize = 13.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { vm.runSearch(query) }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (query.isNotBlank()) {
+                            val submitted = query
+                            query = ""
+                            vm.runSearch(submitted)
+                        }
+                    }),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = KageColors.Focus,
                         unfocusedBorderColor = KageColors.Border,
@@ -127,7 +133,13 @@ fun SearchScreen(vm: KageViewModel) {
                 TvChip(
                     label = I18n.t("search_btn"),
                     active = true,
-                    onClick = { vm.runSearch(query) }
+                    onClick = {
+                        if (query.isNotBlank()) {
+                            val submitted = query
+                            query = ""
+                            vm.runSearch(submitted)
+                        }
+                    }
                 )
             }
         }

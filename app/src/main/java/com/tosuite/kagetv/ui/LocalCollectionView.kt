@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,11 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +39,7 @@ import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.YEAR_PRESETS
 import com.tosuite.kagetv.data.filterAndSortWorks
+import kotlinx.coroutines.launch
 
 /**
  * Reusable TV media collection screen with instant in-memory filtering/sorting,
@@ -69,8 +73,17 @@ fun LocalMediaCollectionView(
         initialFirstVisibleItemIndex = initialState.scrollIndex,
         initialFirstVisibleItemScrollOffset = initialState.scrollOffset
     )
+    val scope = rememberCoroutineScope()
+    val filterFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
+    val navFocusRequester = remember { FocusRequester() }
     var focusRestored by remember(stateKey, listView) { mutableStateOf(false) }
+    var bodyHasFocus by remember { mutableStateOf(false) }
+    var pendingNavIndex by remember(stateKey, listView) { mutableStateOf<Int?>(null) }
+
+    BackHandler(enabled = bodyHasFocus) {
+        scope.launch { filterFocusRequester.requestFocusSafely() }
+    }
 
     fun persist(
         scrollIdx: Int = if (listView) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex,
@@ -107,10 +120,20 @@ fun LocalMediaCollectionView(
 
     LaunchedEffect(targetFocusId, filteredItems.size, loading, listView) {
         if (!focusRestored && (targetFocusId != null || !loading)) {
-            if (restoreFocusRequester.requestFocusSafely()) {
+            val req = if (targetFocusId != null) restoreFocusRequester else filterFocusRequester
+            if (req.requestFocusSafely()) {
                 focusRestored = true
             }
         }
+    }
+
+    LaunchedEffect(pendingNavIndex) {
+        val target = pendingNavIndex ?: return@LaunchedEffect
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+            gridState.scrollToItem(target)
+        }
+        navFocusRequester.requestFocusSafely()
+        pendingNavIndex = null
     }
 
     Column(
@@ -147,7 +170,7 @@ fun LocalMediaCollectionView(
                         sortIdx = (sortIdx + 1) % sortKeys.size
                         persist(0, 0)
                     },
-                    modifier = if (targetFocusId == null) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                    modifier = Modifier.focusRequester(filterFocusRequester)
                 )
                 TvChip(
                     label = orderArrow,
@@ -202,7 +225,9 @@ fun LocalMediaCollectionView(
         } else if (listView) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { bodyHasFocus = it.hasFocus },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
@@ -223,12 +248,26 @@ fun LocalMediaCollectionView(
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(6),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { bodyHasFocus = it.hasFocus },
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                items(filteredItems, key = { it.id }) { item ->
+                itemsIndexed(filteredItems, key = { _, it -> it.id }) { idx, item ->
+                    val focusMod = when {
+                        idx == pendingNavIndex -> Modifier.focusRequester(navFocusRequester)
+                        item.id == targetFocusId -> Modifier.focusRequester(restoreFocusRequester)
+                        else -> Modifier
+                    }
+                    val itemMod = focusMod.gridDpadNavigation(
+                        index = idx,
+                        totalCount = filteredItems.size,
+                        columns = 6,
+                        onNavigateToIndex = { nextIdx -> pendingNavIndex = nextIdx },
+                        onNavigateUpToFilter = { scope.launch { filterFocusRequester.requestFocusSafely() } }
+                    )
                     PosterCard(
                         item = item,
                         posterUrl = posterUrl(item),
@@ -238,7 +277,7 @@ fun LocalMediaCollectionView(
                             persist(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, item.id)
                             onItemClick(item)
                         },
-                        modifier = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                        modifier = itemMod
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,12 +25,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +41,7 @@ import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.LIBRARY_SORT_OPTIONS
 import com.tosuite.kagetv.data.YEAR_PRESETS
+import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
@@ -51,17 +55,37 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         initialFirstVisibleItemIndex = vm.libraryScrollIndex,
         initialFirstVisibleItemScrollOffset = vm.libraryScrollOffset
     )
+    val scope = rememberCoroutineScope()
+    val filterFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
+    val navFocusRequester = remember { FocusRequester() }
     var focusRestored by remember(library.id, filter.listView) { mutableStateOf(false) }
+    var bodyHasFocus by remember { mutableStateOf(false) }
+    var pendingNavIndex by remember(library.id, filter.listView) { mutableStateOf<Int?>(null) }
+
     val targetFocusId = vm.libraryItems.firstOrNull { it.id == vm.focusedItem?.id }?.id
         ?: vm.libraryItems.firstOrNull()?.id
 
+    BackHandler(enabled = bodyHasFocus) {
+        scope.launch { filterFocusRequester.requestFocusSafely() }
+    }
+
     LaunchedEffect(targetFocusId, vm.libraryItems.size, vm.loading, filter.listView) {
         if (!focusRestored && (targetFocusId != null || !vm.loading)) {
-            if (restoreFocusRequester.requestFocusSafely()) {
+            val req = if (targetFocusId != null) restoreFocusRequester else filterFocusRequester
+            if (req.requestFocusSafely()) {
                 focusRestored = true
             }
         }
+    }
+
+    LaunchedEffect(pendingNavIndex) {
+        val target = pendingNavIndex ?: return@LaunchedEffect
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+            gridState.scrollToItem(target)
+        }
+        navFocusRequester.requestFocusSafely()
+        pendingNavIndex = null
     }
 
     val sortLabel = I18n.t(LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }.labelKey)
@@ -101,7 +125,7 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     label = "$sortLabel $orderArrow",
                     active = true,
                     onClick = { vm.cycleSort(library) },
-                    modifier = if (targetFocusId == null) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                    modifier = Modifier.focusRequester(filterFocusRequester)
                 )
                 TvChip(label = orderArrow, onClick = { vm.toggleSortOrder(library) })
                 TvChip(
@@ -137,7 +161,9 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         if (filter.listView) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { bodyHasFocus = it.hasFocus },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
@@ -163,7 +189,9 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(6),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { bodyHasFocus = it.hasFocus },
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
@@ -172,7 +200,18 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                     if (idx >= vm.libraryItems.size - 12) {
                         vm.loadLibraryPage(library, reset = false, force = false)
                     }
-                    val itemMod = if (item.id == targetFocusId) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                    val focusMod = when {
+                        idx == pendingNavIndex -> Modifier.focusRequester(navFocusRequester)
+                        item.id == targetFocusId -> Modifier.focusRequester(restoreFocusRequester)
+                        else -> Modifier
+                    }
+                    val itemMod = focusMod.gridDpadNavigation(
+                        index = idx,
+                        totalCount = vm.libraryItems.size,
+                        columns = 6,
+                        onNavigateToIndex = { nextIdx -> pendingNavIndex = nextIdx },
+                        onNavigateUpToFilter = { scope.launch { filterFocusRequester.requestFocusSafely() } }
+                    )
                     PosterCard(
                         item = item,
                         posterUrl = client.posterUrl(item, 260),

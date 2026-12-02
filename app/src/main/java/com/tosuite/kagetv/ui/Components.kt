@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -31,6 +32,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +59,81 @@ suspend fun FocusRequester.requestFocusSafely(maxAttempts: Int = 8): Boolean {
         }
     }
     return false
+}
+
+enum class GridDirection { UP, DOWN, LEFT, RIGHT }
+
+/**
+ * Deterministic grid D-Pad target index calculator:
+ * - UP/DOWN stay strictly in the same column (falling back to last item on partial last row).
+ * - LEFT on the first column wraps to the last item of the previous row.
+ * - RIGHT on the last column wraps to the first item of the next row.
+ */
+fun computeGridNextIndex(
+    currentIdx: Int,
+    totalCount: Int,
+    columns: Int,
+    direction: GridDirection
+): Int? {
+    if (totalCount <= 0 || columns <= 0 || currentIdx !in 0 until totalCount) return null
+    return when (direction) {
+        GridDirection.UP -> if (currentIdx >= columns) currentIdx - columns else null
+        GridDirection.DOWN -> {
+            val next = currentIdx + columns
+            if (next < totalCount) {
+                next
+            } else {
+                val curRow = currentIdx / columns
+                val lastRow = (totalCount - 1) / columns
+                if (curRow < lastRow) totalCount - 1 else null
+            }
+        }
+        GridDirection.LEFT -> if (currentIdx % columns == 0 && currentIdx > 0) currentIdx - 1 else null
+        GridDirection.RIGHT -> if (currentIdx % columns == columns - 1 && currentIdx + 1 < totalCount) currentIdx + 1 else null
+    }
+}
+
+fun Modifier.gridDpadNavigation(
+    index: Int,
+    totalCount: Int,
+    columns: Int = 6,
+    onNavigateToIndex: (Int) -> Unit,
+    onNavigateUpToFilter: () -> Unit
+): Modifier = onPreviewKeyEvent { ev ->
+    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    when (ev.nativeKeyEvent.keyCode) {
+        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+            val target = computeGridNextIndex(index, totalCount, columns, GridDirection.UP)
+            if (target != null) {
+                onNavigateToIndex(target)
+            } else {
+                onNavigateUpToFilter()
+            }
+            true
+        }
+        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+            val target = computeGridNextIndex(index, totalCount, columns, GridDirection.DOWN)
+            if (target != null) {
+                onNavigateToIndex(target)
+                true
+            } else false
+        }
+        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+            val target = computeGridNextIndex(index, totalCount, columns, GridDirection.LEFT)
+            if (target != null) {
+                onNavigateToIndex(target)
+                true
+            } else false
+        }
+        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+            val target = computeGridNextIndex(index, totalCount, columns, GridDirection.RIGHT)
+            if (target != null) {
+                onNavigateToIndex(target)
+                true
+            } else false
+        }
+        else -> false
+    }
 }
 
 @Composable
