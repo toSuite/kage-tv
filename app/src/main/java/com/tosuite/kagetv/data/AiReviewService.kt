@@ -110,7 +110,7 @@ class AiReviewService(private val context: Context) {
             })
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$cleanKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$cleanKey"
         val req = Request.Builder()
             .url(url)
             .post(bodyObj.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
