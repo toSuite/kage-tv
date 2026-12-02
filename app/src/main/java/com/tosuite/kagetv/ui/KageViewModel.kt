@@ -380,24 +380,56 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             loading = true
             errorMsg = ""
             runCatching {
-                if (item.type == "Series") {
-                    val seasons = c.getSeasons(item.id)
-                    detailSeasons = seasons
-                    val firstSeason = seasons.firstOrNull()
-                    if (firstSeason != null) {
-                        val eps = c.getEpisodes(item.id, firstSeason.id)
-                        detailEpisodes = eps
-                        val targetEp = pickDefaultEpisode(eps)
-                        if (targetEp != null) {
-                            selectActiveEpisode(targetEp)
+                when {
+                    item.type == "Episode" && item.seriesId.isNotBlank() -> {
+                        // Unify Episode entry (e.g. from Continue Watching / Favorites) into the Series view
+                        val series = runCatching { c.getItem(item.seriesId) }.getOrElse {
+                            EmbyItem(
+                                id = item.seriesId,
+                                name = item.seriesName.ifBlank { item.name },
+                                type = "Series",
+                                overview = item.overview
+                            )
                         }
+                        detailItem = series
+                        val seasons = c.getSeasons(series.id)
+                        detailSeasons = seasons
+                        val matchedSeasonIdx = seasons.indexOfFirst { s ->
+                            (item.seasonId.isNotBlank() && s.id == item.seasonId) ||
+                                (item.parentIndexNumber > 0 && s.indexNumber == item.parentIndexNumber)
+                        }.coerceAtLeast(0)
+                        detailSelectedSeasonIdx = matchedSeasonIdx
+                        val season = seasons.getOrNull(matchedSeasonIdx)
+                        val eps = if (season != null) c.getEpisodes(series.id, season.id) else emptyList()
+                        detailEpisodes = eps
+                        val matchedEp = eps.firstOrNull { it.id == item.id } ?: item
+                        selectActiveEpisode(matchedEp)
+                        detailSimilar = c.getSimilar(series.id, 18)
                     }
-                } else if (!item.isContainer()) {
-                    val info = c.getPlaybackInfo(item.id, useCache = true)
-                    detailPlayback = info
-                    info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
+                    item.type == "Series" -> {
+                        val seasons = c.getSeasons(item.id)
+                        detailSeasons = seasons
+                        val firstSeason = seasons.firstOrNull()
+                        if (firstSeason != null) {
+                            val eps = c.getEpisodes(item.id, firstSeason.id)
+                            detailEpisodes = eps
+                            val targetEp = pickDefaultEpisode(eps)
+                            if (targetEp != null) {
+                                selectActiveEpisode(targetEp)
+                            }
+                        }
+                        detailSimilar = c.getSimilar(item.id, 18)
+                    }
+                    !item.isContainer() -> {
+                        val info = c.getPlaybackInfo(item.id, useCache = true)
+                        detailPlayback = info
+                        info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
+                        detailSimilar = c.getSimilar(item.id, 18)
+                    }
+                    else -> {
+                        detailSimilar = c.getSimilar(item.id, 18)
+                    }
                 }
-                detailSimilar = c.getSimilar(item.id, 18)
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load details"
             }

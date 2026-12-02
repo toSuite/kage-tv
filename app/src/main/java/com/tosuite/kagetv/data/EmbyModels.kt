@@ -98,6 +98,7 @@ data class EmbyItem(
     @SerialName("Type") val type: String = "",
     @SerialName("SeriesName") val seriesName: String = "",
     @SerialName("SeriesId") val seriesId: String = "",
+    @SerialName("SeasonId") val seasonId: String = "",
     @SerialName("SeasonName") val seasonName: String = "",
     @SerialName("IndexNumber") val indexNumber: Int = 0,
     @SerialName("ParentIndexNumber") val parentIndexNumber: Int = 0,

@@ -337,7 +337,18 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                             }
 
                             if (vm.detailEpisodes.isNotEmpty()) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                val epRowState = rememberLazyListState()
+                                LaunchedEffect(vm.detailEpisodes, vm.detailSelectedSeasonIdx) {
+                                    val activeId = vm.detailActiveEpisode?.id
+                                    val idx = vm.detailEpisodes.indexOfFirst { it.id == activeId }
+                                    if (idx > 0) {
+                                        epRowState.scrollToItem(idx)
+                                    }
+                                }
+                                LazyRow(
+                                    state = epRowState,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
                                     items(vm.detailEpisodes, key = { it.id }) { ep ->
                                         EpisodeCard(
                                             episode = ep,

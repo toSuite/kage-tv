@@ -282,6 +282,15 @@ class EmbyClient(
         clearCache("favorites")
     }
 
+    suspend fun getItem(itemId: String): EmbyItem {
+        val ttl = 7L * 24 * 3600 * 1000
+        readCache<EmbyItem>("item", itemId, ttl)?.let { return it }
+        val raw = requestRaw("GET", "/Users/$userId/Items/$itemId")
+        val res = json.decodeFromString<EmbyItem>(raw)
+        writeCache("item", itemId, res)
+        return res
+    }
+
     suspend fun getSeasons(seriesId: String): List<EmbyItem> {
         val ttl = 7L * 24 * 3600 * 1000
         readCache<ItemsResponse>("seasons", seriesId, ttl)?.let { return it.items }
