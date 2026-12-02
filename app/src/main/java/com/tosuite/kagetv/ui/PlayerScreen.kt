@@ -1,6 +1,8 @@
 package com.tosuite.kagetv.ui
 
+import android.net.TrafficStats
 import android.net.Uri
+import android.os.Process
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -68,8 +70,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
     var showHud by remember { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
     var posMs by remember { mutableLongStateOf(0L) }
+    var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf((args.item.runTimeTicks / 10_000L).coerceAtLeast(1L)) }
+    var speedBytesPerSec by remember { mutableLongStateOf(0L) }
 
     // 5-second Up Next state
     var nextUpItem by remember { mutableStateOf<EmbyItem?>(null) }
@@ -125,10 +130,14 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         isPaused = !exoPlayer.isPlaying
     )
 
-    // Listen for natural playback end -> trigger 5s Up Next if episode
+    // Listen for natural playback end & buffering state
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (isBuffering) {
+                    showHud = true
+                }
                 if (playbackState == Player.STATE_ENDED && !completedHandled) {
                     completedHandled = true
                     scope.launch {
@@ -162,21 +171,34 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         }
     }
 
-    // 1s UI progress poll + 10s Emby heartbeat
+    // 1s UI progress/buffer/speed poll + 10s Emby heartbeat
     LaunchedEffect(exoPlayer) {
         var sec = 0
+        var hudIdleSec = 0
+        val uid = Process.myUid()
+        var lastRxBytes = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
         val hbSec = vm.cfg.heartbeatSec.coerceAtLeast(5)
         while (true) {
             delay(1000L)
             if (nextUpItem != null) continue
             posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            bufferedPosMs = exoPlayer.bufferedPosition.coerceAtLeast(posMs)
             if (exoPlayer.duration > 0L) durMs = exoPlayer.duration
+            val curRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
+            speedBytesPerSec = (curRx - lastRxBytes).coerceAtLeast(0L)
+            lastRxBytes = curRx
             sec++
             if (sec % hbSec == 0) {
                 client.reportProgress(buildPayload())
             }
-            if (showHud && !isPaused && sec % 4 == 0) {
-                showHud = false
+            if (showHud && !isPaused && !isBuffering) {
+                hudIdleSec++
+                if (hudIdleSec >= 4) {
+                    showHud = false
+                    hudIdleSec = 0
+                }
+            } else {
+                hudIdleSec = 0
             }
         }
     }
@@ -245,8 +267,38 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Minimal HUD overlay
+        // Unified HUD overlay layer (top-right buffer badge + bottom control bar toggle together)
         if (showHud && nextUpItem == null) {
+            val aheadSec = ((bufferedPosMs - posMs) / 1000L).coerceAtLeast(0L)
+            val speedText = formatSpeed(speedBytesPerSec)
+            val statusBadge = if (isBuffering) {
+                if (speedText.isNotEmpty()) "⏳ ${I18n.t("hud_buffering")} · $speedText" else "⏳ ${I18n.t("hud_buffering")}"
+            } else {
+                val bufText = I18n.tf("hud_buffered", aheadSec.toInt())
+                if (speedText.isNotEmpty()) "✓ $bufText · $speedText" else "✓ $bufText"
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 24.dp, end = 36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC1A1B26))
+                    .border(
+                        width = 1.dp,
+                        color = if (isBuffering) KageColors.Rating else KageColors.Border,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = statusBadge,
+                    color = if (isBuffering) KageColors.Rating else KageColors.Accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -272,7 +324,9 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                val frac = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val totalDur = durMs.coerceAtLeast(1L).toFloat()
+                val frac = (posMs.toFloat() / totalDur).coerceIn(0f, 1f)
+                val bufFrac = (bufferedPosMs.toFloat() / totalDur).coerceIn(frac, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -280,6 +334,12 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                         .clip(RoundedCornerShape(3.dp))
                         .background(KageColors.Border)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(bufFrac)
+                            .height(5.dp)
+                            .background(KageColors.Primary.copy(alpha = 0.55f))
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(frac)
@@ -344,4 +404,10 @@ private fun formatTimeMs(ms: Long): String {
     val m = (totalSec % 3600L) / 60L
     val s = totalSec % 60L
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
+private fun formatSpeed(bytesPerSec: Long): String = when {
+    bytesPerSec >= 1024L * 1024L -> String.format("%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
+    bytesPerSec >= 10L * 1024L -> String.format("%.0f KB/s", bytesPerSec / 1024.0)
+    else -> ""
 }

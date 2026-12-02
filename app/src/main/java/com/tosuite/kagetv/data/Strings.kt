@@ -93,7 +93,9 @@ object I18n {
         "next_up_countdown" to "%d 秒后自动开始...",
         "next_up_play_now" to "▶ 立即播放",
         "next_up_cancel" to "取消并返回",
-        "player_hint" to "←/→ 快退快进15s  •  OK 暂停/菜单  •  ↑/↓ 切换音轨字幕  •  Back 返回"
+        "player_hint" to "←/→ 快退快进15s  •  OK 暂停/菜单  •  ↑/↓ 显示隐藏状态栏  •  Back 返回",
+        "hud_buffering" to "缓冲中",
+        "hud_buffered" to "已缓冲 +%ds"
     )
 
     private val en = mapOf(
@@ -163,6 +165,8 @@ object I18n {
         "next_up_countdown" to "Starting in %ds...",
         "next_up_play_now" to "▶ Play Now",
         "next_up_cancel" to "Cancel",
-        "player_hint" to "←/→ Seek ±15s  •  OK Pause/HUD  •  Back Return"
+        "player_hint" to "←/→ Seek ±15s  •  OK Pause/HUD  •  ↑/↓ Toggle HUD  •  Back Return",
+        "hud_buffering" to "Buffering",
+        "hud_buffered" to "Buffered +%ds"
     )
 }
