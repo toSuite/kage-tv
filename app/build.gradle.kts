@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -27,7 +29,7 @@ android {
         val ksPwd = System.getenv("SIGNING_STORE_PASSWORD").orEmpty()
         if (ksPath.isNotBlank() && file(ksPath).exists()) {
             val resolvedAlias = runCatching {
-                val ks = java.security.KeyStore.getInstance("PKCS12")
+                val ks = KeyStore.getInstance("PKCS12")
                 file(ksPath).inputStream().use { ks.load(it, ksPwd.toCharArray()) }
                 val envAlias = System.getenv("SIGNING_KEY_ALIAS").orEmpty()
                 if (envAlias.isNotBlank() && ks.containsAlias(envAlias)) envAlias
