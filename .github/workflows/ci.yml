@@ -29,10 +29,12 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Decode Signing Keystore
-        if: ${{ secrets.SIGNING_KEYSTORE_B64 != '' }}
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
-        run: echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kage-release.p12"
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
+            echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kage-release.p12"
+          fi
 
       - name: Build Debug & Release APK
         env:
