@@ -189,34 +189,38 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         )
 
                         if (activeSrc != null && playback != null) {
+                            val srcCount = playback.mediaSources.size
+                            val srcPos = (vm.detailSourceIdx.coerceIn(0, (srcCount - 1).coerceAtLeast(0))) + 1
                             TvChip(
-                                label = "${I18n.t("lbl_source")}: ${activeSrc.displayLabel()}",
+                                label = "${I18n.t("lbl_source")} $srcPos/$srcCount: ${activeSrc.displayLabel()}",
                                 marquee = true,
                                 onClick = {
-                                    vm.detailSourceIdx = (vm.detailSourceIdx + 1) % playback.mediaSources.size
-                                    vm.detailAudioIdx = 0
-                                    vm.detailSubIdx = 0
+                                    val nextIdx = (vm.detailSourceIdx + 1) % srcCount
+                                    vm.detailSourceIdx = nextIdx
+                                    vm.syncDefaultTracks(playback.mediaSources[nextIdx])
                                 },
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
 
-                    // Row 2: Audio + Subtitle (auto-fit width, marquee if combined width exceeds row)
+                    // Row 2: Audio + Subtitle (concrete selection + index/total count, marquee on overflow)
                     if (activeSrc != null) {
                         val audios = activeSrc.audioStreams()
                         val subs = activeSrc.subtitleStreams()
 
-                        val audioLabel = if (vm.detailAudioIdx == 0 || vm.detailAudioIdx > audios.size) {
-                            I18n.t("default_track")
+                        val audioChipText = if (audios.isEmpty()) {
+                            "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
                         } else {
-                            audios[vm.detailAudioIdx - 1].label(I18n.t("tag_external"))
+                            val idx = vm.detailAudioIdx.coerceIn(0, audios.lastIndex)
+                            "${I18n.t("lbl_audio")} ${idx + 1}/${audios.size}: ${audios[idx].label(I18n.t("tag_external"))}"
                         }
-                        val subLabel = when {
-                            vm.detailSubIdx == 0 -> I18n.t("default_track")
-                            vm.detailSubIdx == 1 -> I18n.t("sub_off")
-                            vm.detailSubIdx - 2 in subs.indices -> subs[vm.detailSubIdx - 2].label(I18n.t("tag_external"))
-                            else -> I18n.t("default_track")
+
+                        val subChipText = when {
+                            subs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
+                            vm.detailSubIdx in subs.indices ->
+                                "${I18n.t("lbl_subtitle")} ${vm.detailSubIdx + 1}/${subs.size}: ${subs[vm.detailSubIdx].label(I18n.t("tag_external"))}"
+                            else -> "${I18n.t("lbl_subtitle")} 0/${subs.size}: ${I18n.t("sub_off")}"
                         }
 
                         Row(
@@ -225,18 +229,22 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TvChip(
-                                label = "${I18n.t("lbl_audio")}: $audioLabel",
+                                label = audioChipText,
                                 marquee = true,
                                 onClick = {
-                                    vm.detailAudioIdx = (vm.detailAudioIdx + 1) % (audios.size + 1)
+                                    if (audios.isNotEmpty()) {
+                                        vm.detailAudioIdx = (vm.detailAudioIdx + 1) % audios.size
+                                    }
                                 },
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             TvChip(
-                                label = "${I18n.t("lbl_subtitle")}: $subLabel",
+                                label = subChipText,
                                 marquee = true,
                                 onClick = {
-                                    vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 2)
+                                    if (subs.isNotEmpty()) {
+                                        vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 1)
+                                    }
                                 },
                                 modifier = Modifier.weight(1f, fill = false)
                             )

@@ -34,8 +34,8 @@ sealed interface Screen {
         val source: MediaSource,
         val playSessionId: String,
         val streamUrl: String,
-        val audioIndex: Int,
-        val subtitleIndex: Int,
+        val embeddedAudioOrdinal: Int, // >= 0 selects Nth embedded audio track
+        val embeddedSubOrdinal: Int,   // >= 0 selects Nth embedded subtitle, -2 = off, -1 = default/external
         val externalSubUrl: String?
     ) : Screen
 }
@@ -78,8 +78,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailItem by mutableStateOf<EmbyItem?>(null)
     var detailPlayback by mutableStateOf<PlaybackInfoResponse?>(null)
     var detailSourceIdx by mutableStateOf(0)
-    var detailAudioIdx by mutableStateOf(0) // 0 = default, 1..N = audioStreams[i-1]
-    var detailSubIdx by mutableStateOf(0)   // 0 = default, 1 = off, 2..N = subtitleStreams[i-2]
+    var detailAudioIdx by mutableStateOf(0) // 0..audioStreams.size-1
+    var detailSubIdx by mutableStateOf(0)   // 0..subtitleStreams.size-1, or subtitleStreams.size = off
     var detailSeasons by mutableStateOf<List<EmbyItem>>(emptyList())
     var detailSelectedSeasonIdx by mutableStateOf(0)
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
@@ -377,7 +377,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         detailEpisodes = c.getEpisodes(item.id, firstSeason.id)
                     }
                 } else if (!item.isContainer()) {
-                    detailPlayback = c.getPlaybackInfo(item.id, useCache = true)
+                    val info = c.getPlaybackInfo(item.id, useCache = true)
+                    detailPlayback = info
+                    info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
                 }
                 detailSimilar = c.getSimilar(item.id, 18)
             }.onFailure { e ->
@@ -418,6 +420,17 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun syncDefaultTracks(src: MediaSource) {
+        val audios = src.audioStreams()
+        val subs = src.subtitleStreams()
+        detailAudioIdx = audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+        detailSubIdx = if (subs.isEmpty()) {
+            0
+        } else {
+            subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+        }
+    }
+
     fun startPlayback(item: EmbyItem, useSelectedTracks: Boolean = false) {
         val c = client ?: return
         viewModelScope.launch {
@@ -430,19 +443,23 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     info.mediaSources.first()
                 }
-                val audioStreamIdx = if (useSelectedTracks && detailAudioIdx > 0) {
-                    src.audioStreams().getOrNull(detailAudioIdx - 1)?.index ?: -1
+                val audios = src.audioStreams()
+                val subs = src.subtitleStreams()
+
+                val chosenAudio = if (useSelectedTracks) audios.getOrNull(detailAudioIdx) else null
+                val embeddedAudioOrdinal = if (chosenAudio != null && !chosenAudio.isExternal) {
+                    audios.filter { !it.isExternal }.indexOfFirst { it.index == chosenAudio.index }
                 } else -1
 
-                val subStream = if (useSelectedTracks && detailSubIdx >= 2) {
-                    src.subtitleStreams().getOrNull(detailSubIdx - 2)
-                } else null
-                val subStreamIdx = when {
-                    useSelectedTracks && detailSubIdx == 1 -> -2 // explicitly off
-                    subStream != null -> subStream.index
-                    else -> -1 // default
+                val chosenSub = if (useSelectedTracks && detailSubIdx in subs.indices) subs[detailSubIdx] else null
+                val subExplicitlyOff = useSelectedTracks && subs.isNotEmpty() && detailSubIdx >= subs.size
+                val extSubUrl = chosenSub?.let { c.buildExternalSubtitleUrl(it) }
+                val embeddedSubOrdinal = when {
+                    subExplicitlyOff -> -2
+                    chosenSub != null && !chosenSub.isExternal ->
+                        subs.filter { !it.isExternal }.indexOfFirst { it.index == chosenSub.index }
+                    else -> -1
                 }
-                val extSubUrl = subStream?.let { c.buildExternalSubtitleUrl(it) }
                 val streamUrl = c.buildStreamUrl(item.id, src, info.playSessionId)
 
                 backStack.add(
@@ -451,8 +468,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         source = src,
                         playSessionId = info.playSessionId,
                         streamUrl = streamUrl,
-                        audioIndex = audioStreamIdx,
-                        subtitleIndex = subStreamIdx,
+                        embeddedAudioOrdinal = embeddedAudioOrdinal,
+                        embeddedSubOrdinal = embeddedSubOrdinal,
                         externalSubUrl = extSubUrl
                     )
                 )

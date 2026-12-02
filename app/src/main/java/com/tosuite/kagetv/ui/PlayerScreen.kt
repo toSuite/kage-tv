@@ -47,6 +47,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -108,7 +110,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     )
                 }
                 setMediaItem(mediaBuilder.build())
-                if (args.subtitleIndex == -2) {
+                if (args.embeddedSubOrdinal == -2) {
                     trackSelectionParameters = trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
@@ -130,9 +132,37 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         isPaused = !exoPlayer.isPlaying
     )
 
-    // Listen for natural playback end & buffering state
+    // Listen for natural playback end, buffering state, and initial track overrides
     DisposableEffect(exoPlayer) {
+        var appliedTrackOverrides = false
         val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (appliedTrackOverrides) return
+                val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                if (audioGroups.isEmpty() && textGroups.isEmpty()) return
+
+                val builder = exoPlayer.trackSelectionParameters.buildUpon()
+                var changed = false
+                if (args.embeddedAudioOrdinal in audioGroups.indices) {
+                    builder.setOverrideForType(
+                        TrackSelectionOverride(audioGroups[args.embeddedAudioOrdinal].mediaTrackGroup, 0)
+                    )
+                    changed = true
+                }
+                if (args.embeddedSubOrdinal in textGroups.indices && args.externalSubUrl.isNullOrBlank()) {
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    builder.setOverrideForType(
+                        TrackSelectionOverride(textGroups[args.embeddedSubOrdinal].mediaTrackGroup, 0)
+                    )
+                    changed = true
+                }
+                appliedTrackOverrides = true
+                if (changed) {
+                    exoPlayer.trackSelectionParameters = builder.build()
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (isBuffering) {
