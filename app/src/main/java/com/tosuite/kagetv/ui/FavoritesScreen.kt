@@ -8,6 +8,7 @@ fun FavoritesScreen(vm: KageViewModel) {
     val client = vm.client ?: return
     LocalMediaCollectionView(
         title = "♥ ${I18n.t("tab_favorites")}",
+        breadcrumbPrefix = vm.breadcrumbParentSegments(),
         stateKey = "favorites",
         items = vm.favoriteItems,
         loading = vm.loading,

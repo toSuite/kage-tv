@@ -52,7 +52,11 @@ fun SettingsScreen(vm: KageViewModel) {
         contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         item {
-            Text("⚙ ${I18n.t("settings_title")}", color = KageColors.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            BreadcrumbTitle(
+                prefixSegments = vm.breadcrumbParentSegments(),
+                title = "⚙ ${I18n.t("settings_title")}",
+                titleFontSize = 22.sp
+            )
         }
 
         // Section 1: Servers

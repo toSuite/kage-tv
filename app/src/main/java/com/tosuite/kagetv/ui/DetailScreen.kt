@@ -197,6 +197,9 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // Compact parent breadcrumb trail directly above title (zero extra full-screen bar)
+                        BreadcrumbPrefixRow(segments = vm.breadcrumbParentSegments())
+
                         // Title on the left, compact metadata right-aligned on the same row
                         Row(
                             modifier = Modifier.fillMaxWidth(),

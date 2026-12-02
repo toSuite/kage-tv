@@ -7,7 +7,8 @@ import com.tosuite.kagetv.data.PersonRef
 fun PersonWorksScreen(vm: KageViewModel, person: PersonRef) {
     val client = vm.client ?: return
     LocalMediaCollectionView(
-        title = "▸ ${person.name}",
+        title = person.name,
+        breadcrumbPrefix = vm.breadcrumbParentSegments(),
         stateKey = person.id,
         items = vm.personWorks,
         loading = vm.loading,

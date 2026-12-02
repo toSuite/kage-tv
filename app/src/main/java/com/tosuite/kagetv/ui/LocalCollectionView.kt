@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LocalMediaCollectionView(
     title: String,
+    breadcrumbPrefix: List<String> = emptyList(),
     stateKey: String,
     items: List<EmbyItem>,
     loading: Boolean,
@@ -144,19 +146,13 @@ fun LocalMediaCollectionView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = title,
-                    color = KageColors.Accent,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "(${filteredItems.size}/${items.size})",
-                    color = KageColors.TextDim,
-                    fontSize = 13.sp
-                )
-            }
+            BreadcrumbTitle(
+                prefixSegments = breadcrumbPrefix,
+                title = title,
+                suffix = "(${filteredItems.size}/${items.size})",
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(16.dp))
 
             Row(
                 modifier = Modifier.focusRestorer(),

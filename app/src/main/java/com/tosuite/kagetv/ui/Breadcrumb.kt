@@ -1,10 +1,7 @@
 package com.tosuite.kagetv.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.data.I18n
@@ -68,38 +66,103 @@ fun buildBreadcrumbSegments(
     }
 }
 
+fun KageViewModel.breadcrumbParentSegments(): List<String> {
+    val serverName = cfg.currentServer()?.displayName().orEmpty()
+    val activeDetailTitle = if (currentScreen is Screen.Detail) detailItem?.name else null
+    val full = buildBreadcrumbSegments(serverName, backStack.toList(), activeDetailTitle)
+    return if (full.size > 1) full.dropLast(1) else emptyList()
+}
+
+/**
+ * Inline merged header: dim parent breadcrumb segments + bold current screen title + optional count suffix.
+ * Shares the same single row as page controls without consuming an extra top bar.
+ */
 @Composable
-fun BreadcrumbBar(segments: List<String>) {
-    if (segments.isEmpty()) return
+fun BreadcrumbTitle(
+    prefixSegments: List<String>,
+    title: String,
+    suffix: String = "",
+    titleFontSize: TextUnit = 20.sp,
+    modifier: Modifier = Modifier
+) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(KageColors.Bg)
-            .padding(start = 36.dp, end = 36.dp, top = 12.dp, bottom = 0.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        prefixSegments.forEachIndexed { idx, seg ->
+            val segMod = when {
+                seg == "…" -> Modifier
+                idx == 0 -> Modifier.widthIn(max = 130.dp)
+                else -> Modifier.widthIn(max = 150.dp)
+            }
+            Text(
+                text = seg,
+                color = KageColors.TextDim,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = segMod
+            )
+            Text(
+                text = "›",
+                color = KageColors.TextDim.copy(alpha = 0.65f),
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = title,
+            color = KageColors.Accent,
+            fontSize = titleFontSize,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (suffix.isNotBlank()) {
+            Text(
+                text = suffix,
+                color = KageColors.TextDim,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Compact dim parent-only breadcrumb trail (e.g. placed directly above DetailScreen's movie title).
+ */
+@Composable
+fun BreadcrumbPrefixRow(
+    segments: List<String>,
+    modifier: Modifier = Modifier
+) {
+    if (segments.isEmpty()) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         segments.forEachIndexed { idx, seg ->
             if (idx > 0) {
                 Text(
                     text = "›",
-                    color = KageColors.TextDim.copy(alpha = 0.65f),
+                    color = KageColors.TextDim.copy(alpha = 0.6f),
                     fontSize = 12.sp,
                     maxLines = 1
                 )
             }
-            val isLast = idx == segments.lastIndex
             val segMod = when {
-                isLast -> Modifier.weight(1f, fill = false)
-                idx == 0 -> Modifier.widthIn(max = 180.dp)
                 seg == "…" -> Modifier
-                else -> Modifier.widthIn(max = 220.dp)
+                idx == 0 -> Modifier.widthIn(max = 160.dp)
+                else -> Modifier.widthIn(max = 200.dp)
             }
             Text(
                 text = seg,
-                color = if (isLast) KageColors.Accent else KageColors.TextDim,
+                color = KageColors.TextDim,
                 fontSize = 12.sp,
-                fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = segMod

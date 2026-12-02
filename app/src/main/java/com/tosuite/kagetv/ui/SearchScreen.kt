@@ -97,12 +97,12 @@ fun SearchScreen(vm: KageViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "🔍 ${I18n.t("tab_search")}",
-                color = KageColors.Accent,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+            BreadcrumbTitle(
+                prefixSegments = vm.breadcrumbParentSegments(),
+                title = "🔍 ${I18n.t("tab_search")}",
+                modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(16.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

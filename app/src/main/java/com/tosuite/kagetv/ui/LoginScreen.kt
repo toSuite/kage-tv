@@ -74,7 +74,11 @@ fun LoginScreen(vm: KageViewModel, editIndex: Int) {
                 Text("▶ kage", color = KageColors.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(BuildConfig.VERSION_NAME, color = KageColors.TextDim, fontSize = 14.sp)
             }
-            Text(I18n.t("login_title"), color = KageColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            BreadcrumbTitle(
+                prefixSegments = vm.breadcrumbParentSegments(),
+                title = I18n.t("login_title"),
+                titleFontSize = 18.sp
+            )
 
             OutlinedTextField(
                 value = url,
