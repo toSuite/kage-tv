@@ -97,7 +97,9 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         // Top Detail Header: Left Poster + Right Controls & Overview
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { primaryActionFocused = it.hasFocus },
                 horizontalArrangement = Arrangement.spacedBy(26.dp),
                 verticalAlignment = Alignment.Top
             ) {
@@ -153,10 +155,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                     Spacer(Modifier.height(4.dp))
 
                     // Primary Actions (Default focus on Play!)
-                    Row(
-                        modifier = Modifier.onFocusChanged { primaryActionFocused = it.hasFocus },
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!item.isContainer()) {
                             val playLabel = if (item.progressFraction() > 0.02f) I18n.t("btn_resume") else I18n.t("btn_play")
                             TvChip(
