@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.TICKS_PER_SECOND
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -119,24 +120,46 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = item.displayTitle(),
-                        color = KageColors.Text,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // Title on the left, compact metadata (year / rating / duration / genres) right-aligned on the same row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = item.displayTitle(),
+                            color = KageColors.Text,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val y = item.year()
-                        if (y > 0) Text(y.toString(), color = KageColors.TextDim, fontSize = 14.sp)
-                        val r = item.ratingText()
-                        if (r.isNotBlank()) Text(r, color = KageColors.Rating, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        val mins = item.durationMinutes()
-                        if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 14.sp)
-                        if (item.genres.isNotEmpty()) {
-                            Text(item.genres.take(4).joinToString(" · "), color = KageColors.TextDim, fontSize = 14.sp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val r = item.ratingText()
+                            if (r.isNotBlank()) {
+                                Text(r, color = KageColors.Rating, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            val metaParts = buildList {
+                                val y = item.year()
+                                if (y > 0 && item.type != "Movie") add(y.toString())
+                                val mins = item.durationMinutes()
+                                if (mins > 0) add("${mins}m")
+                                if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(" · "))
+                            }
+                            if (metaParts.isNotEmpty()) {
+                                Text(
+                                    text = metaParts.joinToString("  "),
+                                    color = KageColors.TextDim,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -154,7 +177,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
 
                     Spacer(Modifier.height(4.dp))
 
-                    // Row 1: Play + Favorite + Source (marquee when long)
+                    // Row 1: Play + Favorite (icon-only) + Source (marquee when long)
                     val playback = vm.detailPlayback
                     val activeSrc = if (!item.isContainer() && playback != null && playback.mediaSources.isNotEmpty()) {
                         playback.mediaSources.getOrElse(vm.detailSourceIdx) { playback.mediaSources.first() }
@@ -162,11 +185,18 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!item.isContainer()) {
-                            val playLabel = if (item.progressFraction() > 0.02f) I18n.t("btn_resume") else I18n.t("btn_play")
+                            val posSec = item.userData.playbackPositionTicks / TICKS_PER_SECOND
+                            val playLabel = if (posSec >= 5L) {
+                                val h = posSec / 3600L
+                                val m = (posSec % 3600L) / 60L
+                                String.format("▶ %d:%02d", h, m)
+                            } else {
+                                I18n.t("btn_play")
+                            }
                             TvChip(
                                 label = playLabel,
                                 active = true,
@@ -184,7 +214,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         }
 
                         TvChip(
-                            label = if (item.userData.isFavorite) I18n.t("btn_fav_on") else I18n.t("btn_fav_off"),
+                            label = if (item.userData.isFavorite) "♥" else "♡",
                             onClick = { vm.toggleFavorite(item) }
                         )
 
