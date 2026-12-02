@@ -65,6 +65,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     val client = vm.client ?: return
     val item = vm.detailItem ?: fallbackItem
     val isSeries = item.type == "Series"
+    val isCollection = item.isContainer() && !isSeries
     val playableTarget = when {
         isSeries -> vm.detailActiveEpisode
         !item.isContainer() -> item
@@ -183,7 +184,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .width(190.dp)
+                            .width(if (isCollection) 112.dp else 190.dp)
                             .aspectRatio(2f / 3f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(KageColors.Surface)
@@ -248,7 +249,11 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                 color = KageColors.Text,
                                 fontSize = 14.sp,
                                 lineHeight = 19.sp,
-                                maxLines = if (isSeries) 6 else 10,
+                                maxLines = when {
+                                    isCollection -> 4
+                                    isSeries -> 6
+                                    else -> 10
+                                },
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
