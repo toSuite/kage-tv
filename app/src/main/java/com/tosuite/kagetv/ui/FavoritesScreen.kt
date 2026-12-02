@@ -16,7 +16,7 @@ fun FavoritesScreen(vm: KageViewModel) {
         }
     }
     val personAvatarUrl: (String) -> String = remember(client) {
-        { pid -> client.personThumbUrl(pid, 80) }
+        { pid -> client.personThumbUrl(pid, 160) }
     }
     LocalMediaCollectionView(
         title = "♥ ${I18n.t("tab_favorites")}",

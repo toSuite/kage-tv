@@ -283,7 +283,7 @@ private fun LibraryPreviewHeader(vm: KageViewModel) {
         }
     }
     val personAvatarUrl: ((String) -> String)? = remember(client) {
-        client?.let { c -> { pid -> c.personThumbUrl(pid, 80) } }
+        client?.let { c -> { pid -> c.personThumbUrl(pid, 160) } }
     }
     FocusedItemPreviewBar(
         item = vm.focusedItem,

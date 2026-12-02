@@ -15,7 +15,7 @@ fun PersonWorksScreen(vm: KageViewModel, person: PersonRef) {
         }
     }
     val personAvatarUrl: (String) -> String = remember(client) {
-        { pid -> client.personThumbUrl(pid, 80) }
+        { pid -> client.personThumbUrl(pid, 160) }
     }
     LocalMediaCollectionView(
         title = person.name,

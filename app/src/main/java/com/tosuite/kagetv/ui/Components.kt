@@ -97,6 +97,17 @@ fun buildPosterImageRequest(context: Context, posterUrl: String): ImageRequest =
         .build()
 
 /**
+ * Shared Coil ImageRequest for person avatars so the grid preview bar and
+ * DetailScreen's PersonCard share the exact same 160x160 RAM & disk cache entry.
+ */
+fun buildPersonAvatarRequest(context: Context, avatarUrl: String): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(avatarUrl)
+        .size(160, 160)
+        .memoryCacheKey("person160|$avatarUrl")
+        .build()
+
+/**
  * LazyGridState with proactive offscreen row pre-composition and pre-measurement:
  * pre-renders upcoming rows during idle time BEFORE the user presses D-Pad Down/Up.
  */
@@ -638,6 +649,8 @@ fun PersonCard(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val avatarRequest = remember(avatarUrl, context) { buildPersonAvatarRequest(context, avatarUrl) }
     val subtitle = when {
         person.type.equals("Director", ignoreCase = true) -> I18n.t("role_director")
         person.role.isNotBlank() -> person.role
@@ -672,7 +685,7 @@ fun PersonCard(
                 fontWeight = FontWeight.Bold
             )
             AsyncImage(
-                model = avatarUrl,
+                model = avatarRequest,
                 contentDescription = person.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -772,9 +785,9 @@ fun FocusedItemPreviewBar(
         if (loaded.isNotEmpty()) {
             val directors = loaded.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
             val others = loaded.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
-            val top4 = (directors + others).distinctBy { it.id }.take(4)
-            if (top4.isNotEmpty()) {
-                previewCast = top4
+            val top6 = (directors + others).distinctBy { it.id }.take(6)
+            if (top6.isNotEmpty()) {
+                previewCast = top6
                 castItemId = target.id
             }
         }
@@ -787,8 +800,8 @@ fun FocusedItemPreviewBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(KageColors.SurfaceAlt)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (item != null) {
             Row(
@@ -837,8 +850,8 @@ fun FocusedItemPreviewBar(
                     exit = fadeOut(animationSpec = tween(durationMillis = 100))
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(start = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         previewCast.forEach { person ->
@@ -875,20 +888,14 @@ private fun MiniCastAvatar(
     avatarUrl: String
 ) {
     val context = LocalContext.current
-    val request = remember(avatarUrl, context) {
-        ImageRequest.Builder(context)
-            .data(avatarUrl)
-            .size(80, 80)
-            .memoryCacheKey("cast80|$avatarUrl")
-            .build()
-    }
+    val request = remember(avatarUrl, context) { buildPersonAvatarRequest(context, avatarUrl) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(26.dp)
                 .clip(CircleShape)
                 .background(KageColors.Surface)
                 .border(1.dp, KageColors.Border, CircleShape),
@@ -897,7 +904,7 @@ private fun MiniCastAvatar(
             Text(
                 text = person.name.firstOrNull()?.uppercase() ?: "?",
                 color = KageColors.TextDim,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold
             )
             if (avatarUrl.isNotBlank()) {
@@ -915,7 +922,7 @@ private fun MiniCastAvatar(
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 76.dp)
+            modifier = Modifier.widthIn(max = 58.dp)
         )
     }
 }
