@@ -22,6 +22,19 @@ android {
         buildConfigField("String", "REPO_URL", "\"https://github.com/toSuite/kage-tv\"")
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("SIGNING_KEYSTORE_PATH").orEmpty()
+        if (ksPath.isNotBlank() && file(ksPath).exists()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -30,8 +43,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Fallback debug signing when release keystore env vars are not provided
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 
