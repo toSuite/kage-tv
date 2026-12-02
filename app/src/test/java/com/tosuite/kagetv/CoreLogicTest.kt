@@ -103,7 +103,7 @@ class CoreLogicTest {
         assertEquals(2010, item.year())
         assertEquals(148, item.durationMinutes())
         assertEquals(0.5f, item.progressFraction(), 0.001f)
-        assertEquals("★ 8.8", item.ratingText())
+        assertEquals("★8.8", item.ratingText())
         assertEquals("Inception (2010)", item.displayTitle())
     }
 }
