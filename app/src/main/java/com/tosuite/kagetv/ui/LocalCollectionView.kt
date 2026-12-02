@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -70,7 +69,7 @@ fun LocalMediaCollectionView(
     var listView by remember(stateKey) { mutableStateOf(initialState.listView) }
     val focusedWorkIdState = remember(stateKey) { mutableStateOf(initialState.focusedItemId) }
 
-    val gridState = rememberLazyGridState(
+    val gridState = rememberPrefetchingGridState(
         initialFirstVisibleItemIndex = initialState.scrollIndex,
         initialFirstVisibleItemScrollOffset = initialState.scrollOffset
     )
@@ -249,6 +248,11 @@ fun LocalMediaCollectionView(
                 }
             }
         } else {
+            GridPosterPrefetcher(
+                gridState = gridState,
+                items = filteredItems,
+                posterUrl = posterUrl
+            )
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(6),
@@ -278,7 +282,12 @@ fun LocalMediaCollectionView(
                             if (!(isVisible && targetReq != null && runCatching { targetReq.requestFocus() }.isSuccess)) {
                                 scope.launch {
                                     if (gridState.layoutInfo.visibleItemsInfo.none { it.index == nextIdx }) {
-                                        gridState.scrollToItem(nextIdx)
+                                        val scrollTarget = if (nextIdx > idx) {
+                                            ((nextIdx / 6) - 1).coerceAtLeast(0) * 6
+                                        } else {
+                                            (nextIdx / 6) * 6
+                                        }
+                                        gridState.scrollToItem(scrollTarget)
                                     }
                                     itemRequesters.getOrPut(nextIdx) { FocusRequester() }.requestFocusSafely()
                                 }

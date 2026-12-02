@@ -1,6 +1,8 @@
 package com.tosuite.kagetv.ui
 
+import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -16,14 +18,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchScope
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
+import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +48,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,9 +56,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.PersonRef
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Waits for Lazy layouts to finish subcomposition/layout before requesting focus,
@@ -60,6 +75,115 @@ suspend fun FocusRequester.requestFocusSafely(maxAttempts: Int = 8): Boolean {
         }
     }
     return false
+}
+
+/**
+ * Shared Coil ImageRequest for 2:3 posters so preloaded bitmaps and on-screen
+ * AsyncImage share the exact same memory cache key & target size (0ms RAM hit).
+ */
+fun buildPosterImageRequest(context: Context, posterUrl: String): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(posterUrl)
+        .size(260, 390)
+        .memoryCacheKey(posterUrl)
+        .build()
+
+/**
+ * LazyGridState with proactive offscreen row pre-composition and pre-measurement:
+ * pre-renders upcoming rows during idle time BEFORE the user presses D-Pad Down/Up.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberPrefetchingGridState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+    prefetchLinesAhead: Int = 2,
+    prefetchLinesBehind: Int = 1
+): LazyGridState {
+    val strategy = remember(prefetchLinesAhead, prefetchLinesBehind) {
+        object : LazyGridPrefetchStrategy {
+            private val activeHandles = mutableMapOf<Int, List<LazyLayoutPrefetchState.PrefetchHandle>>()
+
+            override fun LazyGridPrefetchScope.onScroll(delta: Float, layoutInfo: LazyGridLayoutInfo) {
+                prefetchAroundVisible(layoutInfo)
+            }
+
+            override fun LazyGridPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyGridLayoutInfo) {
+                prefetchAroundVisible(layoutInfo)
+            }
+
+            override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) {
+                repeat(prefetchLinesAhead) { offset ->
+                    schedulePrefetch(firstVisibleItemIndex + offset)
+                }
+            }
+
+            private fun LazyGridPrefetchScope.prefetchAroundVisible(layoutInfo: LazyGridLayoutInfo) {
+                val visible = layoutInfo.visibleItemsInfo
+                if (visible.isEmpty()) return
+                val firstRow = visible.minOf { it.row }.coerceAtLeast(0)
+                val lastRow = visible.maxOf { it.row }.coerceAtLeast(0)
+                val desiredRows = buildSet {
+                    for (r in (firstRow - prefetchLinesBehind).coerceAtLeast(0) until firstRow) add(r)
+                    for (r in (lastRow + 1)..(lastRow + prefetchLinesAhead)) add(r)
+                }
+                val toCancel = activeHandles.keys.filter { it !in desiredRows }
+                for (r in toCancel) {
+                    activeHandles.remove(r)?.forEach { it.cancel() }
+                }
+                for (r in desiredRows) {
+                    if (r !in activeHandles) {
+                        val handles = scheduleLinePrefetch(r)
+                        if (handles.isNotEmpty()) {
+                            activeHandles[r] = handles
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+        initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
+        prefetchStrategy = strategy
+    )
+}
+
+/**
+ * Proactively downloads and decodes offscreen poster rows into Coil's RAM cache
+ * without triggering any recomposition of the grid.
+ */
+@Composable
+fun GridPosterPrefetcher(
+    gridState: LazyGridState,
+    items: List<EmbyItem>,
+    posterUrl: (EmbyItem) -> String,
+    columns: Int = 6,
+    rowsAhead: Int = 2,
+    rowsBehind: Int = 1
+) {
+    val context = LocalContext.current
+    val imageLoader = context.imageLoader
+    LaunchedEffect(gridState, items) {
+        snapshotFlow {
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) -1 to -1
+            else visible.first().index to visible.last().index
+        }
+            .distinctUntilChanged()
+            .collect { (firstVis, lastVis) ->
+                if (firstVis < 0 || items.isEmpty()) return@collect
+                val start = (firstVis - columns * rowsBehind).coerceAtLeast(0)
+                val end = (lastVis + columns * rowsAhead).coerceAtMost(items.lastIndex)
+                for (i in start..end) {
+                    if (i in firstVis..lastVis) continue
+                    val url = posterUrl(items[i])
+                    if (url.isNotBlank()) {
+                        imageLoader.enqueue(buildPosterImageRequest(context, url))
+                    }
+                }
+            }
+    }
 }
 
 enum class GridDirection { UP, DOWN, LEFT, RIGHT }
@@ -195,6 +319,8 @@ fun PosterCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = remember { RoundedCornerShape(10.dp) }
+    val context = LocalContext.current
+    val imageRequest = remember(posterUrl, context) { buildPosterImageRequest(context, posterUrl) }
     val baseMod = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
 
     val rating = remember(item.id, item.communityRating) { item.ratingText() }
@@ -243,7 +369,7 @@ fun PosterCard(
                 )
         ) {
             AsyncImage(
-                model = posterUrl,
+                model = imageRequest,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
