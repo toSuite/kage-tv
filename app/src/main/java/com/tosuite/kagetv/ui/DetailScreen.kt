@@ -51,30 +51,38 @@ import com.tosuite.kagetv.data.TICKS_PER_SECOND
 fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     val client = vm.client ?: return
     val item = vm.detailItem ?: fallbackItem
+    val isSeries = item.type == "Series"
+    val playableTarget = when {
+        isSeries -> vm.detailActiveEpisode
+        !item.isContainer() -> item
+        else -> null
+    }
     val playFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    var primaryActionFocused by remember(item.id) { mutableStateOf(false) }
+    var headerFocused by remember(item.id) { mutableStateOf(false) }
+    var episodesSectionFocused by remember(item.id) { mutableStateOf(false) }
+    val keepTopPinned = headerFocused || episodesSectionFocused
 
     LaunchedEffect(item.id) {
         listState.scrollToItem(0, 0)
         runCatching { playFocusRequester.requestFocus() }
     }
 
-    LaunchedEffect(primaryActionFocused) {
-        if (primaryActionFocused && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)) {
+    LaunchedEffect(keepTopPinned) {
+        if (keepTopPinned && (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)) {
             listState.animateScrollToItem(0, 0)
         }
     }
 
-    val bringIntoViewSpec = remember(primaryActionFocused) {
+    val bringIntoViewSpec = remember(keepTopPinned) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(
                 offset: Float,
                 size: Float,
                 containerSize: Float
             ): Float {
-                // Keep header pinned when moving focus horizontally between Play and Favorite
-                if (primaryActionFocused) return 0f
+                // Keep viewport pinned at top until focus moves down to More Like This
+                if (keepTopPinned) return 0f
                 val margin = 48f
                 val trailingEdge = offset + size
                 return when {
@@ -92,248 +100,267 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KageColors.Bg),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 22.dp, bottom = 32.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 20.dp, bottom = 32.dp)
         ) {
-        // Top Detail Header: Left Poster + Right Controls & Overview
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { primaryActionFocused = it.hasFocus },
-                horizontalArrangement = Arrangement.spacedBy(26.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                AsyncImage(
-                    model = client.posterUrl(item, 420),
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
+            // Top Detail Header: Left Poster + Right Controls & Overview
+            item {
+                Row(
                     modifier = Modifier
-                        .width(190.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(KageColors.Surface)
-                        .border(1.dp, KageColors.Border, RoundedCornerShape(12.dp))
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .fillMaxWidth()
+                        .onFocusChanged { headerFocused = it.hasFocus },
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    // Title on the left, compact metadata (year / rating / duration / genres) right-aligned on the same row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            text = item.displayTitle(),
-                            color = KageColors.Text,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                    AsyncImage(
+                        model = client.posterUrl(item, 420),
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(if (isSeries) 156.dp else 190.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(KageColors.Surface)
+                            .border(1.dp, KageColors.Border, RoundedCornerShape(12.dp))
+                    )
 
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Title on the left, compact metadata right-aligned on the same row
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            val r = item.ratingText()
-                            if (r.isNotBlank()) {
-                                Text(r, color = KageColors.Rating, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                            val metaParts = buildList {
-                                val y = item.year()
-                                if (y > 0 && item.type != "Movie") add(y.toString())
-                                val mins = item.durationMinutes()
-                                if (mins > 0) add("${mins}m")
-                                if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(" · "))
-                            }
-                            if (metaParts.isNotEmpty()) {
-                                Text(
-                                    text = metaParts.joinToString("  "),
-                                    color = KageColors.TextDim,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Text(
+                                text = item.displayTitle(),
+                                color = KageColors.Text,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val r = item.ratingText()
+                                if (r.isNotBlank()) {
+                                    Text(r, color = KageColors.Rating, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                val metaParts = buildList {
+                                    val y = item.year()
+                                    if (y > 0 && item.type != "Movie") add(y.toString())
+                                    val mins = (playableTarget ?: item).durationMinutes()
+                                    if (mins > 0) add("${mins}m")
+                                    if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(" · "))
+                                }
+                                if (metaParts.isNotEmpty()) {
+                                    Text(
+                                        text = metaParts.joinToString("  "),
+                                        color = KageColors.TextDim,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (item.overview.isNotBlank()) {
-                        Text(
-                            text = item.overview,
-                            color = KageColors.Text,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            maxLines = if (primaryActionFocused) 10 else 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.animateContentSize()
-                        )
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // Row 1: Play + Favorite (icon-only) + Source (marquee when long)
-                    val playback = vm.detailPlayback
-                    val activeSrc = if (!item.isContainer() && playback != null && playback.mediaSources.isNotEmpty()) {
-                        playback.mediaSources.getOrElse(vm.detailSourceIdx) { playback.mediaSources.first() }
-                    } else null
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!item.isContainer()) {
-                            val posSec = item.userData.playbackPositionTicks / TICKS_PER_SECOND
-                            val playLabel = if (posSec >= 5L) {
-                                val h = posSec / 3600L
-                                val m = (posSec % 3600L) / 60L
-                                String.format("▶ %d:%02d", h, m)
-                            } else {
-                                I18n.t("btn_play")
-                            }
-                            TvChip(
-                                label = playLabel,
-                                active = true,
-                                onClick = { vm.startPlayback(item, useSelectedTracks = true) },
-                                modifier = Modifier.focusRequester(playFocusRequester)
-                            )
-                        } else if (vm.detailEpisodes.isNotEmpty()) {
-                            val firstEp = vm.detailEpisodes.firstOrNull { !it.userData.played } ?: vm.detailEpisodes.first()
-                            TvChip(
-                                label = "${I18n.t("btn_play")} (${firstEp.shortTitle()})",
-                                active = true,
-                                onClick = { vm.startPlayback(firstEp, useSelectedTracks = false) },
-                                modifier = Modifier.focusRequester(playFocusRequester)
-                            )
-                        }
-
-                        TvChip(
-                            label = if (item.userData.isFavorite) "♥" else "♡",
-                            onClick = { vm.toggleFavorite(item) }
-                        )
-
-                        if (activeSrc != null && playback != null) {
-                            val srcCount = playback.mediaSources.size
-                            val srcPos = (vm.detailSourceIdx.coerceIn(0, (srcCount - 1).coerceAtLeast(0))) + 1
-                            TvChip(
-                                label = "${I18n.t("lbl_source")} $srcPos/$srcCount: ${activeSrc.displayLabel()}",
-                                marquee = true,
-                                onClick = {
-                                    val nextIdx = (vm.detailSourceIdx + 1) % srcCount
-                                    vm.detailSourceIdx = nextIdx
-                                    vm.syncDefaultTracks(playback.mediaSources[nextIdx])
-                                },
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-
-                    // Row 2: Audio + Subtitle (concrete selection + index/total count, marquee on overflow)
-                    if (activeSrc != null) {
-                        val audios = activeSrc.audioStreams()
-                        val subs = activeSrc.subtitleStreams()
-
-                        val audioChipText = if (audios.isEmpty()) {
-                            "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
+                        val displayOverview = if (isSeries && playableTarget != null && playableTarget.overview.isNotBlank() && episodesSectionFocused) {
+                            playableTarget.overview
                         } else {
-                            val idx = vm.detailAudioIdx.coerceIn(0, audios.lastIndex)
-                            "${I18n.t("lbl_audio")} ${idx + 1}/${audios.size}: ${audios[idx].label(I18n.t("tag_external"))}"
+                            item.overview
+                        }
+                        if (displayOverview.isNotBlank()) {
+                            Text(
+                                text = displayOverview,
+                                color = KageColors.Text,
+                                fontSize = 14.sp,
+                                lineHeight = 19.sp,
+                                maxLines = if (isSeries) (if (headerFocused) 5 else 3) else (if (headerFocused) 10 else 4),
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.animateContentSize()
+                            )
                         }
 
-                        val subChipText = when {
-                            subs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
-                            vm.detailSubIdx in subs.indices ->
-                                "${I18n.t("lbl_subtitle")} ${vm.detailSubIdx + 1}/${subs.size}: ${subs[vm.detailSubIdx].label(I18n.t("tag_external"))}"
-                            else -> "${I18n.t("lbl_subtitle")} 0/${subs.size}: ${I18n.t("sub_off")}"
-                        }
+                        Spacer(Modifier.height(2.dp))
+
+                        // Row 1: Play + Favorite (icon-only) + Source (marquee when long)
+                        val playback = vm.detailPlayback
+                        val activeSrc = if (playableTarget != null && playback != null && playback.mediaSources.isNotEmpty()) {
+                            playback.mediaSources.getOrElse(vm.detailSourceIdx) { playback.mediaSources.first() }
+                        } else null
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TvChip(
-                                label = audioChipText,
-                                marquee = true,
-                                onClick = {
-                                    if (audios.isNotEmpty()) {
-                                        vm.detailAudioIdx = (vm.detailAudioIdx + 1) % audios.size
+                            if (playableTarget != null) {
+                                val posSec = playableTarget.userData.playbackPositionTicks / TICKS_PER_SECOND
+                                val playLabel = if (isSeries) {
+                                    val epCode = if (playableTarget.parentIndexNumber > 0 || playableTarget.indexNumber > 0) {
+                                        String.format("S%02dE%02d", playableTarget.parentIndexNumber, playableTarget.indexNumber)
+                                    } else playableTarget.shortTitle()
+                                    if (posSec >= 5L) {
+                                        String.format("▶ %s %d:%02d", epCode, posSec / 3600L, (posSec % 3600L) / 60L)
+                                    } else {
+                                        "▶ $epCode"
                                     }
-                                },
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            TvChip(
-                                label = subChipText,
-                                marquee = true,
-                                onClick = {
-                                    if (subs.isNotEmpty()) {
-                                        vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 1)
+                                } else {
+                                    if (posSec >= 5L) {
+                                        String.format("▶ %d:%02d", posSec / 3600L, (posSec % 3600L) / 60L)
+                                    } else {
+                                        I18n.t("btn_play")
                                     }
-                                },
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
+                                }
+                                TvChip(
+                                    label = playLabel,
+                                    active = true,
+                                    onClick = { vm.startPlayback(playableTarget, useSelectedTracks = true) },
+                                    modifier = Modifier.focusRequester(playFocusRequester)
+                                )
+                            }
 
-                    if (vm.errorMsg.isNotBlank()) {
-                        Text(vm.errorMsg, color = KageColors.Error, fontSize = 13.sp)
+                            TvChip(
+                                label = if (item.userData.isFavorite) "♥" else "♡",
+                                onClick = { vm.toggleFavorite(item) }
+                            )
+
+                            if (activeSrc != null && playback != null) {
+                                val srcCount = playback.mediaSources.size
+                                val srcPos = (vm.detailSourceIdx.coerceIn(0, (srcCount - 1).coerceAtLeast(0))) + 1
+                                TvChip(
+                                    label = "${I18n.t("lbl_source")} $srcPos/$srcCount: ${activeSrc.displayLabel()}",
+                                    marquee = true,
+                                    onClick = {
+                                        val nextIdx = (vm.detailSourceIdx + 1) % srcCount
+                                        vm.detailSourceIdx = nextIdx
+                                        vm.syncDefaultTracks(playback.mediaSources[nextIdx])
+                                    },
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        }
+
+                        // Row 2: Audio + Subtitle (concrete selection + index/total count, marquee on overflow)
+                        if (activeSrc != null) {
+                            val audios = activeSrc.audioStreams()
+                            val subs = activeSrc.subtitleStreams()
+
+                            val audioChipText = if (audios.isEmpty()) {
+                                "${I18n.t("lbl_audio")} 0/0: ${I18n.t("none_track")}"
+                            } else {
+                                val idx = vm.detailAudioIdx.coerceIn(0, audios.lastIndex)
+                                "${I18n.t("lbl_audio")} ${idx + 1}/${audios.size}: ${audios[idx].label(I18n.t("tag_external"))}"
+                            }
+
+                            val subChipText = when {
+                                subs.isEmpty() -> "${I18n.t("lbl_subtitle")} 0/0: ${I18n.t("sub_off")}"
+                                vm.detailSubIdx in subs.indices ->
+                                    "${I18n.t("lbl_subtitle")} ${vm.detailSubIdx + 1}/${subs.size}: ${subs[vm.detailSubIdx].label(I18n.t("tag_external"))}"
+                                else -> "${I18n.t("lbl_subtitle")} 0/${subs.size}: ${I18n.t("sub_off")}"
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TvChip(
+                                    label = audioChipText,
+                                    marquee = true,
+                                    onClick = {
+                                        if (audios.isNotEmpty()) {
+                                            vm.detailAudioIdx = (vm.detailAudioIdx + 1) % audios.size
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                TvChip(
+                                    label = subChipText,
+                                    marquee = true,
+                                    onClick = {
+                                        if (subs.isNotEmpty()) {
+                                            vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 1)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        }
+
+                        if (vm.errorMsg.isNotBlank()) {
+                            Text(vm.errorMsg, color = KageColors.Error, fontSize = 13.sp)
+                        }
                     }
                 }
             }
-        }
 
-        // Seasons & Episodes (for Series)
-        if (item.type == "Series" && vm.detailSeasons.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (vm.detailSeasons.size > 1) {
-                        Text(I18n.t("sec_seasons"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(vm.detailSeasons, key = { _, s -> s.id }) { idx, season ->
-                                TvChip(
-                                    label = season.name,
-                                    active = idx == vm.detailSelectedSeasonIdx,
-                                    onClick = { vm.selectSeason(item.id, idx) }
+            // Horizontal Seasons + 16:9 Episodes Strip (for Series — 1-2 ↑ clicks back to tracks/play!)
+            if (isSeries && (vm.detailSeasons.isNotEmpty() || vm.detailEpisodes.isNotEmpty())) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { episodesSectionFocused = it.hasFocus },
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (vm.detailSeasons.size > 1) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                itemsIndexed(vm.detailSeasons, key = { _, s -> s.id }) { idx, season ->
+                                    TvChip(
+                                        label = season.name,
+                                        active = idx == vm.detailSelectedSeasonIdx,
+                                        onClick = { vm.selectSeason(item.id, idx) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (vm.detailEpisodes.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(vm.detailEpisodes, key = { it.id }) { ep ->
+                                    EpisodeCard(
+                                        episode = ep,
+                                        thumbUrl = client.episodeThumbUrl(ep, 320),
+                                        active = vm.detailActiveEpisode?.id == ep.id,
+                                        onFocused = { vm.selectActiveEpisode(ep) },
+                                        onClick = {
+                                            vm.selectActiveEpisode(ep)
+                                            vm.startPlayback(ep, useSelectedTracks = true)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // More Like This
+            if (vm.detailSimilar.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(I18n.t("sec_similar"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(vm.detailSimilar, key = { it.id }) { sim ->
+                                PosterCard(
+                                    item = sim,
+                                    posterUrl = client.posterUrl(sim, 260),
+                                    width = 126.dp,
+                                    onClick = { vm.navigateTo(Screen.Detail(sim)) }
                                 )
                             }
                         }
                     }
-                    Text(I18n.t("sec_episodes"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-
-            items(vm.detailEpisodes, key = { it.id }) { ep ->
-                CompactItemRow(
-                    item = ep,
-                    onClick = { vm.startPlayback(ep, useSelectedTracks = false) }
-                )
-            }
-        }
-
-        // More Like This
-        if (vm.detailSimilar.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(I18n.t("sec_similar"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(vm.detailSimilar, key = { it.id }) { sim ->
-                            PosterCard(
-                                item = sim,
-                                posterUrl = client.posterUrl(sim, 260),
-                                width = 126.dp,
-                                onClick = { vm.navigateTo(Screen.Detail(sim)) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
         }
     }
 }

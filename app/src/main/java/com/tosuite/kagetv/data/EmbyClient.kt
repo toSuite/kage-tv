@@ -351,6 +351,10 @@ class EmbyClient(
         return "$baseUrl/emby/Items/$targetId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
     }
 
+    fun episodeThumbUrl(ep: EmbyItem, maxWidth: Int = 320): String {
+        return "$baseUrl/emby/Items/${ep.id}/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+    }
+
     fun buildStreamUrl(itemId: String, source: MediaSource, playSessionId: String): String {
         if (source.directStreamUrl.isNotBlank()) {
             val full = if (source.directStreamUrl.startsWith("http")) {

@@ -201,6 +201,112 @@ fun PosterCard(
 }
 
 @Composable
+fun EpisodeCard(
+    episode: EmbyItem,
+    thumbUrl: String,
+    active: Boolean = false,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val borderColor = when {
+        focused -> KageColors.Focus
+        active -> KageColors.Primary
+        else -> KageColors.Border
+    }
+
+    Column(
+        modifier = modifier
+            .width(196.dp)
+            .scale(if (focused) 1.04f else 1f)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(shape)
+                .background(KageColors.Surface)
+                .border(if (focused || active) 2.5.dp else 1.dp, borderColor, shape)
+        ) {
+            AsyncImage(
+                model = thumbUrl,
+                contentDescription = episode.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Top-left episode number badge (e.g. E01)
+            val epTag = if (episode.indexNumber > 0) String.format("E%02d", episode.indexNumber) else episode.shortTitle()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xCC1A1B26))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = epTag,
+                    color = if (focused || active) KageColors.Focus else KageColors.Text,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Top-right watched badge
+            if (episode.userData.played) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC1A1B26))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(text = "✓", color = KageColors.Focus, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Bottom progress bar
+            val progress = episode.progressFraction()
+            if (progress > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color(0x99000000))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .background(KageColors.Focus)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = episode.name.ifBlank { epTag },
+            color = if (focused) KageColors.Focus else KageColors.Text,
+            fontSize = 12.sp,
+            fontWeight = if (focused || active) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun CompactItemRow(
     item: EmbyItem,
     onFocused: () -> Unit = {},

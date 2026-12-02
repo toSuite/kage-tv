@@ -19,6 +19,7 @@ import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.PlaybackInfoResponse
 import com.tosuite.kagetv.data.ServerConfig
 import com.tosuite.kagetv.data.YEAR_PRESETS
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -76,6 +77,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     // Detail state
     var detailItem by mutableStateOf<EmbyItem?>(null)
+    var detailActiveEpisode by mutableStateOf<EmbyItem?>(null)
     var detailPlayback by mutableStateOf<PlaybackInfoResponse?>(null)
     var detailSourceIdx by mutableStateOf(0)
     var detailAudioIdx by mutableStateOf(0) // 0..audioStreams.size-1
@@ -84,6 +86,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailSelectedSeasonIdx by mutableStateOf(0)
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
     var detailSimilar by mutableStateOf<List<EmbyItem>>(emptyList())
+    private var episodePlaybackJob: Job? = null
 
     // Language tick so Compose recomposes when user toggles language
     var langVersion by mutableStateOf(0)
@@ -355,7 +358,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadDetail(item: EmbyItem) {
         val c = client ?: return
+        episodePlaybackJob?.cancel()
         detailItem = item
+        detailActiveEpisode = null
         detailPlayback = null
         detailSourceIdx = 0
         detailAudioIdx = 0
@@ -374,7 +379,12 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                     detailSeasons = seasons
                     val firstSeason = seasons.firstOrNull()
                     if (firstSeason != null) {
-                        detailEpisodes = c.getEpisodes(item.id, firstSeason.id)
+                        val eps = c.getEpisodes(item.id, firstSeason.id)
+                        detailEpisodes = eps
+                        val targetEp = pickDefaultEpisode(eps)
+                        if (targetEp != null) {
+                            selectActiveEpisode(targetEp)
+                        }
                     }
                 } else if (!item.isContainer()) {
                     val info = c.getPlaybackInfo(item.id, useCache = true)
@@ -389,13 +399,41 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun pickDefaultEpisode(eps: List<EmbyItem>): EmbyItem? {
+        if (eps.isEmpty()) return null
+        return eps.firstOrNull { it.progressFraction() > 0.01f && !it.userData.played }
+            ?: eps.firstOrNull { !it.userData.played }
+            ?: eps.first()
+    }
+
+    fun selectActiveEpisode(ep: EmbyItem) {
+        if (detailActiveEpisode?.id == ep.id && detailPlayback != null) return
+        val c = client ?: return
+        detailActiveEpisode = ep
+        detailSourceIdx = 0
+        detailAudioIdx = 0
+        detailSubIdx = 0
+        episodePlaybackJob?.cancel()
+        episodePlaybackJob = viewModelScope.launch {
+            runCatching {
+                val info = c.getPlaybackInfo(ep.id, useCache = true)
+                if (detailActiveEpisode?.id == ep.id) {
+                    detailPlayback = info
+                    info.mediaSources.firstOrNull()?.let { syncDefaultTracks(it) }
+                }
+            }
+        }
+    }
+
     fun selectSeason(seriesId: String, seasonIdx: Int) {
         val season = detailSeasons.getOrNull(seasonIdx) ?: return
         detailSelectedSeasonIdx = seasonIdx
         viewModelScope.launch {
             loading = true
             runCatching {
-                detailEpisodes = client?.getEpisodes(seriesId, season.id).orEmpty()
+                val eps = client?.getEpisodes(seriesId, season.id).orEmpty()
+                detailEpisodes = eps
+                pickDefaultEpisode(eps)?.let { selectActiveEpisode(it) }
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load episodes"
             }
