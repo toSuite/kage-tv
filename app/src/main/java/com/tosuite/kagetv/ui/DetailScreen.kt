@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -57,6 +58,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -575,6 +579,7 @@ private fun AiReviewOverlay(
 ) {
     val closeFocusRequester = remember { FocusRequester() }
     val scrollState = rememberScrollState()
+    val overlayScope = rememberCoroutineScope()
     var question by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -598,7 +603,25 @@ private fun AiReviewOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8000000)),
+            .background(Color(0xB8000000))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        overlayScope.launch {
+                            scrollState.animateScrollTo((scrollState.value - 140).coerceAtLeast(0))
+                        }
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        overlayScope.launch {
+                            scrollState.animateScrollTo((scrollState.value + 140).coerceAtMost(scrollState.maxValue))
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -626,8 +649,9 @@ private fun AiReviewOverlay(
                 )
                 if (review != null && !loading) {
                     val badge = if (review.fromCache) I18n.t("ai_review_cached") else I18n.t("ai_review_live")
+                    val scrollHint = if (scrollState.maxValue > 0) "↑↓ · " else ""
                     Text(
-                        text = badge,
+                        text = "$scrollHint$badge",
                         color = KageColors.TextDim,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(start = 12.dp)
@@ -652,13 +676,12 @@ private fun AiReviewOverlay(
                     }
                     review != null -> {
                         val lines = review.text.lines().map { it.trim() }.filter { it.isNotBlank() }
-                        lines.forEachIndexed { idx, line ->
+                        lines.forEach { line ->
                             Text(
                                 text = line,
-                                color = if (idx == 0) KageColors.Focus else KageColors.Text,
+                                color = KageColors.Text,
                                 fontSize = 14.sp,
-                                fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                lineHeight = 21.sp
+                                lineHeight = 22.sp
                             )
                         }
                         if (review.sources.isNotEmpty()) {

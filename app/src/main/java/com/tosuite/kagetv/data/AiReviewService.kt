@@ -66,7 +66,7 @@ class AiReviewService(private val context: Context) {
     }
 
     private fun cacheFile(itemId: String, lang: String): File =
-        File(cacheDir, "${sha256("v2|$itemId|$lang")}.json")
+        File(cacheDir, "${sha256("v3|$itemId|$lang")}.json")
 
     fun getCached(itemId: String, lang: String): AiReviewResult? {
         val f = cacheFile(itemId, lang)
@@ -291,12 +291,12 @@ class AiReviewService(private val context: Context) {
 
     private fun buildReviewPrompt(item: EmbyItem, lang: String): String {
         val langInstruction = when (lang) {
-            "zh" -> "请用简体中文回答，总字数控制在420~500字左右（每段比简短版更充实具体，约100~130字），不要剧透关键反转，不要使用Markdown星号加粗(**)，严格按以下4段输出（每段以标签开头并换行）：\n看点：<2-3句具体核心看点、风格氛围与适合人群>\n口碑：<豆瓣/IMDb/烂番茄具体评分参考与整体观众口碑趋势>\n好评：<3-4条具体的观众好评亮点，展开说明好在哪里>\n槽点：<2-3条常见槽点、争议点或观影避雷提示>"
-            "zh-TW" -> "請用繁體中文回答，總字數控制在420~500字左右（每段約100~130字，內容充實具體），不要劇透關鍵反轉，不要使用Markdown星號粗體(**)，嚴格按以下4段輸出：\n看點：<2-3句具體核心看點、風格氛圍與適合族群>\n口碑：<豆瓣/IMDb/爛番茄具體評分參考與整體觀眾口碑趨勢>\n好評：<3-4條具體的觀眾好評亮點>\n槽點：<2-3條常見槽點、爭議點或觀影提醒>"
-            "ja" -> "日本語で合計420〜500文字程度で詳しく回答してください。重大なネタバレ禁止、Markdownの太字記号(**)禁止。次の4段落形式で出力してください：\n見どころ：<2〜3文で作品の魅力・雰囲気・おすすめ層>\n評価：<IMDb/Filmarks/Rotten Tomatoes等の評価と全体傾向>\n高評価：<3〜4点の具体的な高評価ポイント>\n注意点：<2〜3点のよくある不満点や注意点>"
-            "es" -> "Responde en español con buen detalle (unos 200-240 palabras), sin spoilers ni negritas Markdown (**). Usa exactamente 4 párrafos:\nClave: <2-3 frases sobre tono, gancho y público ideal>\nRecepción: <puntuaciones y consenso en IMDb/Rotten Tomatoes>\nLo mejor: <3-4 puntos concretos elogiados>\nA mejorar: <2-3 críticas o advertencias frecuentes>"
-            "de" -> "Antworte auf Deutsch ausführlich aber kompakt (ca. 200-240 Wörter), spoilerfrei, ohne Markdown-Fettung (**). Nutze genau 4 Absätze:\nHighlight: <2-3 Sätze zu Stil, Kernreiz und Zielgruppe>\nWertung: <IMDb/Rotten Tomatoes Bewertungen und Konsens>\nPluspunkte: <3-4 konkrete Stärken>\nKritik: <2-3 häufige Kritikpunkte>"
-            else -> "Reply in English with rich detail (around 200-240 words), spoiler-free, no Markdown bold (**). Use exactly 4 paragraphs:\nHook: <2-3 sentences on tone, appeal, and ideal audience>\nReception: <IMDb/Rotten Tomatoes scores and audience consensus>\nPraised for: <3-4 concrete highlights explaining what works well>\nCritiques: <2-3 common drawbacks or caveats>"
+            "zh" -> "请像一位懂电影的朋友在客厅聊天一样，用自然、轻松、有温度的简体中文口语风格来聊这部作品，不要使用「看点：」「口碑：」「好评：」「槽点：」这类机械标签，也不要用Markdown加粗(**)或列表符号。总字数约420~500字，分成4个自然段（每段约100~130字，段与段之间换行）：第一段聊它最吸引人的地方和整体氛围，第二段顺带提一下豆瓣/IMDb/烂番茄的真实口碑与分数，第三段讲大家最夸赞的亮点（不剧透关键反转），第四段坦诚聊聊常见的槽点或不太适合哪类观众。"
+            "zh-TW" -> "請像一位懂電影的朋友在客廳聊天一樣，用自然、輕鬆、有溫度的繁體中文口語風格來聊這部作品，不要使用「看點：」「口碑：」「好評：」「槽點：」這類機械標籤，也不要用Markdown粗體(**)或清單符號。總字數約420~500字，分成4個自然段（段與段之間換行）：第一段聊最吸引人的氛圍與魅力，第二段帶到豆瓣/IMDb/爛番茄的真實口碑與評分，第三段聊大家最稱讚的亮點（不劇透關鍵反轉），第四段坦誠聊聊常見槽點或避雷提醒。"
+            "ja" -> "映画好きの友人がリビングで語りかけるような自然で親しみやすい日本語で書いてください。「見どころ：」「評価：」のような硬い見出しやMarkdown太字(**)・箇条書き記号は使わず、合計420〜500文字の4つの自然な段落に分けてください（1段落目：作品の魅力と雰囲気、2段落目：IMDbやFilmarksなどのリアルな評判とスコア、3段落目：ネタバレなしで高く評価されている点、4段落目：好みが分かれる点や注意点）。"
+            "es" -> "Escribe como un amigo cinéfilo charlando en el sofá: tono natural, cercano y fluido en español, sin etiquetas rígidas ni negritas Markdown (**). Unas 200-240 palabras en 4 párrafos naturales (1: ambiente y gancho; 2: recepción real y notas en IMDb/Rotten Tomatoes; 3: lo que más disfruta la gente sin spoilers; 4: pequeños peros o para quién puede no encajar)."
+            "de" -> "Schreibe wie ein filmbegeisterter Freund auf dem Sofa: locker, natürlich und persönlich auf Deutsch, ohne starre Überschriften, Aufzählungszeichen oder Markdown-Fettung (**). Ca. 200-240 Wörter in 4 natürlichen Absätzen (1: Stimmung und Reiz; 2: echte Bewertungen auf IMDb/Rotten Tomatoes; 3: was Zuschauer besonders loben, spoilerfrei; 4: häufige Kritikpunkte oder für wen es weniger passt)."
+            else -> "Write like a movie-loving friend chatting on the couch—warm, conversational, and natural English. Do NOT use robotic labels like 'Hook:' or 'Reception:', bullet points, or Markdown bold (**). Aim for 200-240 words split into 4 natural paragraphs: (1) the vibe and what pulls you in, (2) how audiences and critics actually received it with IMDb/Rotten Tomatoes context, (3) what people genuinely love without spoiling twists, and (4) honest caveats or who might bounce off it."
         }
 
         return "Search for real audience reviews and ratings strictly for the exact work identified below (do NOT confuse with remakes, same-name titles, or movie/TV counterparts of different years or formats):\n" +
