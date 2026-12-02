@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -458,24 +459,29 @@ private fun SplitResumePillButton(
 ) {
     var leftFocused by remember { mutableStateOf(false) }
     var rightFocused by remember { mutableStateOf(false) }
-
-    val leftShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 3.dp, bottomEnd = 3.dp)
-    val rightShape = RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 20.dp, bottomEnd = 20.dp)
+    val anyFocused = leftFocused || rightFocused
+    val pillShape = RoundedCornerShape(50)
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier
+            .height(38.dp)
+            .clip(pillShape)
+            .border(
+                width = if (anyFocused) 2.dp else 1.dp,
+                color = if (anyFocused) Color.White else KageColors.Border,
+                shape = pillShape
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Left half: Pause + Play icon + [epCode] [hh:]mm:ss (Resume)
         Row(
             modifier = Modifier
+                .fillMaxHeight()
                 .focusRequester(resumeFocusRequester)
-                .clip(leftShape)
                 .background(if (leftFocused) KageColors.Focus else KageColors.Primary)
-                .border(if (leftFocused) 2.dp else 1.dp, if (leftFocused) Color.White else KageColors.Border, leftShape)
                 .onFocusChanged { leftFocused = it.isFocused }
                 .clickable(onClick = onResume)
-                .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 14.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -502,15 +508,22 @@ private fun SplitResumePillButton(
             )
         }
 
+        // Seamless 1dp vertical hairline divider inside the unified pill
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(if (anyFocused) Color.White.copy(alpha = 0.65f) else KageColors.Border)
+        )
+
         // Right half: Play icon only (Play from beginning)
         Box(
             modifier = Modifier
-                .clip(rightShape)
+                .fillMaxHeight()
                 .background(if (rightFocused) KageColors.Focus else KageColors.Surface)
-                .border(if (rightFocused) 2.dp else 1.dp, if (rightFocused) Color.White else KageColors.Border, rightShape)
                 .onFocusChanged { rightFocused = it.isFocused }
                 .clickable(onClick = onPlayFromStart)
-                .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 11.dp, end = 13.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
