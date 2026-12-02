@@ -156,6 +156,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     // Language tick so Compose recomposes when user toggles language
     var langVersion by mutableStateOf(0)
+    var pendingLanguage by mutableStateOf<String?>(null)
+    var settingsLastFocusKey by mutableStateOf("")
+    private var langSwitchJob: Job? = null
 
     init {
         I18n.init(cfg.language)
@@ -183,6 +186,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 searchEntries = searchHistory.getEntries(activeServerKey())
             }
             is Screen.Favorites -> loadFavorites(force = false)
+            is Screen.Settings -> {
+                settingsLastFocusKey = ""
+            }
             else -> Unit
         }
     }
@@ -335,15 +341,28 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cycleLanguage() {
-        val nextLang = when (cfg.language) {
+        val base = pendingLanguage ?: cfg.language
+        val nextLang = when (base) {
             "auto", "" -> "zh"
             "zh" -> "en"
             else -> "auto"
         }
-        I18n.init(nextLang)
-        cfg = cfg.copy(language = nextLang)
-        store.save(cfg)
-        langVersion++
+        settingsLastFocusKey = "lang"
+        pendingLanguage = nextLang
+        langSwitchJob?.cancel()
+        if (nextLang == cfg.language) {
+            pendingLanguage = null
+            return
+        }
+        langSwitchJob = viewModelScope.launch {
+            delay(200L)
+            val target = pendingLanguage ?: return@launch
+            pendingLanguage = null
+            I18n.init(target)
+            cfg = cfg.copy(language = target)
+            store.save(cfg)
+            langVersion++
+        }
     }
 
     fun toggleAutoPlayNext() {

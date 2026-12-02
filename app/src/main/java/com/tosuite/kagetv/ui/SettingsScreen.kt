@@ -31,11 +31,13 @@ import com.tosuite.kagetv.data.I18n
 fun SettingsScreen(vm: KageViewModel) {
     val active = vm.cfg.currentServer()?.displayName().orEmpty()
     val firstFocusRequester = remember { FocusRequester() }
-    var focusRestored by remember { mutableStateOf(false) }
+    val langFocusRequester = remember { FocusRequester() }
+    var focusRestored by remember(vm.langVersion) { mutableStateOf(false) }
 
-    LaunchedEffect(vm.cfg.servers.size) {
+    LaunchedEffect(vm.cfg.servers.size, vm.langVersion) {
         if (!focusRestored) {
-            if (firstFocusRequester.requestFocusSafely()) {
+            val targetReq = if (vm.settingsLastFocusKey == "lang") langFocusRequester else firstFocusRequester
+            if (targetReq.requestFocusSafely()) {
                 focusRestored = true
             }
         }
@@ -95,9 +97,12 @@ fun SettingsScreen(vm: KageViewModel) {
             Text(I18n.t("sec_general"), color = KageColors.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         item {
+            val shownLang = vm.pendingLanguage ?: vm.cfg.language
+            val pendingSuffix = if (vm.pendingLanguage != null) " …" else ""
             TvChip(
-                label = "${I18n.t("setting_lang")}: ${I18n.langDisplayName(vm.cfg.language)}",
-                onClick = { vm.cycleLanguage() }
+                label = "${I18n.t("setting_lang")}: ${I18n.langDisplayName(shownLang)}$pendingSuffix",
+                onClick = { vm.cycleLanguage() },
+                modifier = Modifier.focusRequester(langFocusRequester)
             )
         }
         item {
