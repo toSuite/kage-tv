@@ -65,6 +65,8 @@ data class MediaSource(
     @SerialName("Size") val size: Long = 0L,
     @SerialName("Bitrate") val bitrate: Int = 0,
     @SerialName("DirectStreamUrl") val directStreamUrl: String = "",
+    @SerialName("DefaultAudioStreamIndex") val defaultAudioStreamIndex: Int? = null,
+    @SerialName("DefaultSubtitleStreamIndex") val defaultSubtitleStreamIndex: Int? = null,
     @SerialName("MediaStreams") val mediaStreams: List<MediaStream> = emptyList()
 ) {
     fun audioStreams(): List<MediaStream> = mediaStreams.filter { it.type == "Audio" }
@@ -189,6 +191,8 @@ data class PlaybackStatePayload(
     @SerialName("MediaSourceId") val mediaSourceId: String,
     @SerialName("PlaySessionId") val playSessionId: String,
     @SerialName("PositionTicks") val positionTicks: Long,
+    @SerialName("AudioStreamIndex") val audioStreamIndex: Int? = null,
+    @SerialName("SubtitleStreamIndex") val subtitleStreamIndex: Int? = null,
     @SerialName("IsPaused") val isPaused: Boolean = false,
     @SerialName("IsMuted") val isMuted: Boolean = false,
     @SerialName("CanSeek") val canSeek: Boolean = true,

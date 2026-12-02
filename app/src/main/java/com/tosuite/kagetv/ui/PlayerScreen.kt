@@ -221,10 +221,8 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             desiredEmbeddedSubOrdinal = newSubOrd
             desiredExternalSubUrl = newExtSubUrl
 
-            // Keep DetailScreen state in sync
-            vm.detailSourceIdx = targetSrcIdx
-            vm.detailAudioIdx = targetAudioIdx
-            vm.detailSubIdx = targetSubIdx
+            // Persist & keep DetailScreen state in sync
+            vm.recordPlaybackTrackSelection(args.item, allSources, targetSrcIdx, targetAudioIdx, targetSubIdx)
 
             if (needStreamReload) {
                 val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -251,11 +249,14 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
     fun buildPayload(): PlaybackStatePayload {
         val curSrc = allSources.getOrElse(activeSourceIdx) { args.source }
+        val resolved = resolveTrackSelection(curSrc, activeAudioIdx, activeSubIdx, useSelectedTracks = true)
         return PlaybackStatePayload(
             itemId = args.item.id,
             mediaSourceId = curSrc.id,
             playSessionId = args.playSessionId,
             positionTicks = (exoPlayer.currentPosition.coerceAtLeast(0L)) * 10_000L,
+            audioStreamIndex = resolved.chosenAudio?.index,
+            subtitleStreamIndex = if (resolved.embeddedSubOrdinal == -2) -1 else resolved.chosenSub?.index,
             isPaused = !exoPlayer.isPlaying
         )
     }

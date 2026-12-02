@@ -1,5 +1,30 @@
 package com.tosuite.kagetv.data
 
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class PlaybackTrackPref(
+    val mediaSourceId: String = "",
+    val sourceIdx: Int = 0,
+    val sourceQualityTag: String = "",
+    val audioStreamIndex: Int? = null,
+    val audioIdx: Int = 0,
+    val audioLang: String = "",
+    val audioTitle: String = "",
+    val subStreamIndex: Int? = null,
+    val subIdx: Int = 0,
+    val subLang: String = "",
+    val subTitle: String = "",
+    val subOff: Boolean = false,
+    val updatedAtMs: Long = 0L
+)
+
+data class MatchedTrackIndices(
+    val sourceIdx: Int,
+    val audioIdx: Int,
+    val subIdx: Int
+)
+
 data class ResolvedTracks(
     val audioIdx: Int,
     val subIdx: Int,
@@ -9,14 +34,174 @@ data class ResolvedTracks(
     val embeddedSubOrdinal: Int    // >= 0 selects Nth embedded subtitle, -2 = explicitly off, -1 = default/external
 )
 
+fun sourceQualitySignature(source: MediaSource): String {
+    val video = source.mediaStreams.firstOrNull { it.type == "Video" } ?: return ""
+    val res = when {
+        video.height >= 2000 || video.width >= 3800 -> "4K"
+        video.height >= 1000 || video.width >= 1900 -> "1080p"
+        video.height >= 700 -> "720p"
+        else -> ""
+    }
+    return listOf(res, video.codec.lowercase()).filter { it.isNotBlank() }.joinToString("|")
+}
+
+fun buildTrackPref(
+    sources: List<MediaSource>,
+    sourceIdx: Int,
+    audioIdx: Int,
+    subIdx: Int
+): PlaybackTrackPref {
+    val safeSrcIdx = sourceIdx.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
+    val src = sources.getOrNull(safeSrcIdx) ?: return PlaybackTrackPref()
+    val audios = src.audioStreams()
+    val subs = src.subtitleStreams()
+    val chosenAudio = audios.getOrNull(audioIdx)
+    val subOff = subs.isNotEmpty() && subIdx >= subs.size
+    val chosenSub = if (!subOff && subIdx in subs.indices) subs[subIdx] else null
+    return PlaybackTrackPref(
+        mediaSourceId = src.id,
+        sourceIdx = safeSrcIdx,
+        sourceQualityTag = sourceQualitySignature(src),
+        audioStreamIndex = chosenAudio?.index,
+        audioIdx = audioIdx.coerceIn(0, (audios.size - 1).coerceAtLeast(0)),
+        audioLang = chosenAudio?.language.orEmpty().lowercase(),
+        audioTitle = (chosenAudio?.displayTitle?.ifBlank { chosenAudio.title }).orEmpty().lowercase(),
+        subStreamIndex = if (subOff) -2 else chosenSub?.index,
+        subIdx = subIdx.coerceIn(0, subs.size),
+        subLang = chosenSub?.language.orEmpty().lowercase(),
+        subTitle = (chosenSub?.displayTitle?.ifBlank { chosenSub.title }).orEmpty().lowercase(),
+        subOff = subOff,
+        updatedAtMs = System.currentTimeMillis()
+    )
+}
+
 fun defaultAudioIndex(source: MediaSource): Int {
     val audios = source.audioStreams()
+    if (audios.isEmpty()) return 0
+    source.defaultAudioStreamIndex?.let { defStreamIdx ->
+        val matched = audios.indexOfFirst { it.index == defStreamIdx }
+        if (matched >= 0) return matched
+    }
     return audios.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
 }
 
 fun defaultSubtitleIndex(source: MediaSource): Int {
     val subs = source.subtitleStreams()
-    return if (subs.isEmpty()) 0 else subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+    if (subs.isEmpty()) return 0
+    source.defaultSubtitleStreamIndex?.let { defStreamIdx ->
+        if (defStreamIdx < 0) return subs.size // server recommends subtitles off
+        val matched = subs.indexOfFirst { it.index == defStreamIdx }
+        if (matched >= 0) return matched
+    }
+    return subs.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
+}
+
+/**
+ * Matches a saved or sticky [PlaybackTrackPref] onto a list of [MediaSource]s.
+ * Exact ID/stream-index match is preferred (same item); language/title/quality/ordinal
+ * fallback is used when following across different episodes of a Series.
+ */
+fun applyTrackPref(sources: List<MediaSource>, pref: PlaybackTrackPref?): MatchedTrackIndices {
+    if (sources.isEmpty()) return MatchedTrackIndices(0, 0, 0)
+    if (pref == null) {
+        val first = sources.first()
+        return MatchedTrackIndices(0, defaultAudioIndex(first), defaultSubtitleIndex(first))
+    }
+
+    // 1. Match MediaSource
+    val exactSrcIdx = if (pref.mediaSourceId.isNotBlank()) {
+        sources.indexOfFirst { it.id == pref.mediaSourceId }
+    } else -1
+    val sameSource = exactSrcIdx >= 0
+    val matchedSrcIdx = when {
+        sameSource -> exactSrcIdx
+        pref.sourceQualityTag.isNotBlank() -> {
+            sources.indexOfFirst { sourceQualitySignature(it) == pref.sourceQualityTag }
+                .takeIf { it >= 0 }
+                ?: pref.sourceIdx.coerceIn(0, sources.lastIndex)
+        }
+        else -> pref.sourceIdx.coerceIn(0, sources.lastIndex)
+    }
+
+    val src = sources[matchedSrcIdx]
+    val audios = src.audioStreams()
+    val subs = src.subtitleStreams()
+
+    // 2. Match Audio stream
+    val matchedAudioIdx = if (audios.isEmpty()) {
+        0
+    } else {
+        val exact = if (sameSource && pref.audioStreamIndex != null) {
+            audios.indexOfFirst { it.index == pref.audioStreamIndex }
+        } else -1
+        when {
+            exact >= 0 -> exact
+            pref.audioLang.isNotBlank() && pref.audioTitle.isNotBlank() -> {
+                audios.indexOfFirst {
+                    it.language.equals(pref.audioLang, ignoreCase = true) &&
+                        it.displayTitle.ifBlank { it.title }.equals(pref.audioTitle, ignoreCase = true)
+                }.takeIf { it >= 0 }
+                    ?: audios.indexOfFirst { it.language.equals(pref.audioLang, ignoreCase = true) }
+                        .takeIf { it >= 0 }
+                    ?: pref.audioIdx.takeIf { it in audios.indices }
+                    ?: defaultAudioIndex(src)
+            }
+            pref.audioLang.isNotBlank() -> {
+                audios.indexOfFirst { it.language.equals(pref.audioLang, ignoreCase = true) }
+                    .takeIf { it >= 0 }
+                    ?: pref.audioIdx.takeIf { it in audios.indices }
+                    ?: defaultAudioIndex(src)
+            }
+            pref.audioTitle.isNotBlank() -> {
+                audios.indexOfFirst { it.displayTitle.ifBlank { it.title }.equals(pref.audioTitle, ignoreCase = true) }
+                    .takeIf { it >= 0 }
+                    ?: pref.audioIdx.takeIf { it in audios.indices }
+                    ?: defaultAudioIndex(src)
+            }
+            pref.audioIdx in audios.indices -> pref.audioIdx
+            else -> defaultAudioIndex(src)
+        }
+    }
+
+    // 3. Match Subtitle stream
+    val matchedSubIdx = when {
+        subs.isEmpty() -> 0
+        pref.subOff || pref.subStreamIndex == -2 -> subs.size
+        else -> {
+            val exact = if (sameSource && pref.subStreamIndex != null && pref.subStreamIndex >= 0) {
+                subs.indexOfFirst { it.index == pref.subStreamIndex }
+            } else -1
+            when {
+                exact >= 0 -> exact
+                pref.subLang.isNotBlank() && pref.subTitle.isNotBlank() -> {
+                    subs.indexOfFirst {
+                        it.language.equals(pref.subLang, ignoreCase = true) &&
+                            it.displayTitle.ifBlank { it.title }.equals(pref.subTitle, ignoreCase = true)
+                    }.takeIf { it >= 0 }
+                        ?: subs.indexOfFirst { it.language.equals(pref.subLang, ignoreCase = true) }
+                            .takeIf { it >= 0 }
+                        ?: pref.subIdx.takeIf { it in subs.indices }
+                        ?: defaultSubtitleIndex(src)
+                }
+                pref.subLang.isNotBlank() -> {
+                    subs.indexOfFirst { it.language.equals(pref.subLang, ignoreCase = true) }
+                        .takeIf { it >= 0 }
+                        ?: pref.subIdx.takeIf { it in subs.indices }
+                        ?: defaultSubtitleIndex(src)
+                }
+                pref.subTitle.isNotBlank() -> {
+                    subs.indexOfFirst { it.displayTitle.ifBlank { it.title }.equals(pref.subTitle, ignoreCase = true) }
+                        .takeIf { it >= 0 }
+                        ?: pref.subIdx.takeIf { it in subs.indices }
+                        ?: defaultSubtitleIndex(src)
+                }
+                pref.subIdx in subs.indices -> pref.subIdx
+                else -> defaultSubtitleIndex(src)
+            }
+        }
+    }
+
+    return MatchedTrackIndices(matchedSrcIdx, matchedAudioIdx, matchedSubIdx)
 }
 
 fun resolveTrackSelection(

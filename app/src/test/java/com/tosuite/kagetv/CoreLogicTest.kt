@@ -6,6 +6,8 @@ import com.tosuite.kagetv.data.MediaStream
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
 import com.tosuite.kagetv.data.UserData
 import com.tosuite.kagetv.data.YearPreset
+import com.tosuite.kagetv.data.applyTrackPref
+import com.tosuite.kagetv.data.buildTrackPref
 import com.tosuite.kagetv.data.buildYearPresets
 import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
@@ -105,5 +107,67 @@ class CoreLogicTest {
         assertEquals(0.5f, item.progressFraction(), 0.001f)
         assertEquals("★8.8", item.ratingText())
         assertEquals("Inception (2010)", item.displayTitle())
+    }
+
+    @Test
+    fun applyTrackPref_matchesExactAndCrossEpisodePreferences() {
+        val ep1Sources = listOf(
+            MediaSource(
+                id = "ep1_1080p",
+                mediaStreams = listOf(
+                    MediaStream(index = 0, type = "Video", codec = "h264", width = 1920, height = 1080),
+                    MediaStream(index = 1, type = "Audio", codec = "aac", language = "eng", isDefault = true),
+                    MediaStream(index = 2, type = "Subtitle", codec = "srt", language = "eng")
+                )
+            ),
+            MediaSource(
+                id = "ep1_4k",
+                mediaStreams = listOf(
+                    MediaStream(index = 0, type = "Video", codec = "hevc", width = 3840, height = 2160),
+                    MediaStream(index = 1, type = "Audio", codec = "ac3", language = "eng", isDefault = true),
+                    MediaStream(index = 2, type = "Audio", codec = "dts", language = "jpn", displayTitle = "Japanese DTS"),
+                    MediaStream(index = 3, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "Simplified"),
+                    MediaStream(index = 4, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "Traditional")
+                )
+            )
+        )
+
+        // User picks 4K source (idx 1), Japanese audio (idx 1), Traditional Chinese sub (idx 1)
+        val pref = buildTrackPref(ep1Sources, sourceIdx = 1, audioIdx = 1, subIdx = 1)
+
+        // 1. Exact match when reopening ep1
+        val reopenEp1 = applyTrackPref(ep1Sources, pref)
+        assertEquals(1, reopenEp1.sourceIdx)
+        assertEquals(1, reopenEp1.audioIdx)
+        assertEquals(1, reopenEp1.subIdx)
+
+        // 2. Cross-episode follow onto ep2 where stream order & IDs differ
+        val ep2Sources = listOf(
+            MediaSource(
+                id = "ep2_4k",
+                mediaStreams = listOf(
+                    MediaStream(index = 0, type = "Video", codec = "hevc", width = 3840, height = 2160),
+                    MediaStream(index = 1, type = "Audio", codec = "dts", language = "jpn", displayTitle = "Japanese DTS"),
+                    MediaStream(index = 2, type = "Audio", codec = "ac3", language = "eng"),
+                    MediaStream(index = 3, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "Traditional"),
+                    MediaStream(index = 4, type = "Subtitle", codec = "ass", language = "chi", displayTitle = "Simplified")
+                )
+            ),
+            MediaSource(
+                id = "ep2_1080p",
+                mediaStreams = listOf(
+                    MediaStream(index = 0, type = "Video", codec = "h264", width = 1920, height = 1080)
+                )
+            )
+        )
+        val followEp2 = applyTrackPref(ep2Sources, pref)
+        assertEquals(0, followEp2.sourceIdx) // Matched 4K HEVC even though it's at index 0
+        assertEquals(0, followEp2.audioIdx)  // Matched Japanese DTS at index 0
+        assertEquals(0, followEp2.subIdx)    // Matched Traditional Chinese at index 0
+
+        // 3. Explicit Subtitle Off persists across episodes
+        val prefOff = buildTrackPref(ep1Sources, sourceIdx = 1, audioIdx = 1, subIdx = 2)
+        val followOff = applyTrackPref(ep2Sources, prefOff)
+        assertEquals(2, followOff.subIdx) // subs.size == 2 -> Off
     }
 }

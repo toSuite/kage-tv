@@ -282,8 +282,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                     marquee = true,
                                     onClick = {
                                         val nextIdx = (vm.detailSourceIdx + 1) % srcCount
-                                        vm.detailSourceIdx = nextIdx
-                                        vm.syncDefaultTracks(playback.mediaSources[nextIdx])
+                                        vm.selectDetailSource(nextIdx)
                                     },
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
@@ -305,7 +304,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                     marquee = true,
                                     onClick = {
                                         if (audios.isNotEmpty()) {
-                                            vm.detailAudioIdx = (vm.detailAudioIdx + 1) % audios.size
+                                            vm.selectDetailAudio((vm.detailAudioIdx + 1) % audios.size)
                                         }
                                     },
                                     modifier = Modifier.weight(1f, fill = false)
@@ -315,7 +314,7 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                     marquee = true,
                                     onClick = {
                                         if (subs.isNotEmpty()) {
-                                            vm.detailSubIdx = (vm.detailSubIdx + 1) % (subs.size + 1)
+                                            vm.selectDetailSubtitle((vm.detailSubIdx + 1) % (subs.size + 1))
                                         }
                                     },
                                     modifier = Modifier.weight(1f, fill = false)

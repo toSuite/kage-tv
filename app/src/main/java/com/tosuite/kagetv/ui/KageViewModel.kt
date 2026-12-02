@@ -18,8 +18,12 @@ import com.tosuite.kagetv.data.LibraryFilter
 import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.PlaybackInfoResponse
+import com.tosuite.kagetv.data.PlaybackPrefsStore
+import com.tosuite.kagetv.data.PlaybackTrackPref
 import com.tosuite.kagetv.data.ServerConfig
 import com.tosuite.kagetv.data.YEAR_PRESETS
+import com.tosuite.kagetv.data.applyTrackPref
+import com.tosuite.kagetv.data.buildTrackPref
 import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.resolveTrackSelection
@@ -77,6 +81,7 @@ data class LocalCollectionUiState(
 
 class KageViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConfigStore(application)
+    private val playbackPrefs = PlaybackPrefsStore(application)
 
     var cfg by mutableStateOf(store.load())
         private set
@@ -128,6 +133,10 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var personWorksPersonId by mutableStateOf("")
     private val personWorksStates = mutableMapOf<String, LocalCollectionUiState>()
     private var episodePlaybackJob: Job? = null
+    private var detailStickyPref: PlaybackTrackPref? = null
+    private var detailUserOverrodeTracks: Boolean = false
+
+    private fun activeServerKey(): String = cfg.currentServer()?.displayName().orEmpty()
 
     fun getPersonWorksState(personId: String): LocalCollectionUiState =
         personWorksStates[personId] ?: LocalCollectionUiState()
@@ -437,6 +446,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailSourceIdx = 0
         detailAudioIdx = 0
         detailSubIdx = 0
+        detailStickyPref = null
+        detailUserOverrodeTracks = false
         detailSeasons = emptyList()
         detailSelectedSeasonIdx = 0
         detailEpisodes = emptyList()
@@ -495,7 +506,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                     !item.isContainer() -> {
                         if (item.mediaSources.isNotEmpty()) {
                             detailPlayback = PlaybackInfoResponse(mediaSources = item.mediaSources)
-                            syncDefaultTracks(item.mediaSources.first())
+                            applyDetailTracksForItem(item, item.mediaSources)
                         }
                         runCatching { c.getItem(item.id) }.onSuccess { full ->
                             detailItem = full.copy(
@@ -506,7 +517,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { c.getPlaybackInfo(item.id, useCache = true) }.onSuccess { info ->
                             if (info.mediaSources.isNotEmpty()) {
                                 detailPlayback = info
-                                syncDefaultTracks(info.mediaSources.first())
+                                applyDetailTracksForItem(item, info.mediaSources)
                             }
                         }
                     }
@@ -542,16 +553,74 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             ?: eps.first()
     }
 
+    private fun applyDetailTracksForItem(item: EmbyItem, sources: List<MediaSource>) {
+        if (sources.isEmpty()) return
+        val srvKey = activeServerKey()
+        val effectivePref = if (detailUserOverrodeTracks) {
+            detailStickyPref
+        } else {
+            playbackPrefs.getItemPref(srvKey, item.id)
+                ?: detailStickyPref
+                ?: if (item.seriesId.isNotBlank()) playbackPrefs.getSeriesPref(srvKey, item.seriesId) else null
+        }
+        val matched = applyTrackPref(sources, effectivePref)
+        detailSourceIdx = matched.sourceIdx
+        detailAudioIdx = matched.audioIdx
+        detailSubIdx = matched.subIdx
+        if (!detailUserOverrodeTracks && effectivePref != null && detailStickyPref == null) {
+            detailStickyPref = effectivePref
+        }
+    }
+
+    fun selectDetailSource(nextSourceIdx: Int) {
+        val sources = detailPlayback?.mediaSources.orEmpty()
+        if (sources.isEmpty()) return
+        val safeIdx = nextSourceIdx.coerceIn(0, sources.lastIndex)
+        detailSourceIdx = safeIdx
+        syncDefaultTracks(sources[safeIdx])
+        detailUserOverrodeTracks = true
+        detailStickyPref = buildTrackPref(sources, detailSourceIdx, detailAudioIdx, detailSubIdx)
+    }
+
+    fun selectDetailAudio(nextAudioIdx: Int) {
+        val sources = detailPlayback?.mediaSources.orEmpty()
+        if (sources.isEmpty()) return
+        detailAudioIdx = nextAudioIdx
+        detailUserOverrodeTracks = true
+        detailStickyPref = buildTrackPref(sources, detailSourceIdx, detailAudioIdx, detailSubIdx)
+    }
+
+    fun selectDetailSubtitle(nextSubIdx: Int) {
+        val sources = detailPlayback?.mediaSources.orEmpty()
+        if (sources.isEmpty()) return
+        detailSubIdx = nextSubIdx
+        detailUserOverrodeTracks = true
+        detailStickyPref = buildTrackPref(sources, detailSourceIdx, detailAudioIdx, detailSubIdx)
+    }
+
+    fun recordPlaybackTrackSelection(
+        item: EmbyItem,
+        sources: List<MediaSource>,
+        sourceIdx: Int,
+        audioIdx: Int,
+        subIdx: Int
+    ) {
+        if (sources.isEmpty()) return
+        val pref = buildTrackPref(sources, sourceIdx, audioIdx, subIdx)
+        playbackPrefs.savePref(activeServerKey(), item.id, item.seriesId, pref)
+        detailSourceIdx = sourceIdx
+        detailAudioIdx = audioIdx
+        detailSubIdx = subIdx
+        detailStickyPref = pref
+    }
+
     fun selectActiveEpisode(ep: EmbyItem) {
         if (detailActiveEpisode?.id == ep.id && detailPlayback != null) return
         val c = client ?: return
         detailActiveEpisode = ep
-        detailSourceIdx = 0
-        detailAudioIdx = 0
-        detailSubIdx = 0
         if (ep.mediaSources.isNotEmpty()) {
             detailPlayback = PlaybackInfoResponse(mediaSources = ep.mediaSources)
-            syncDefaultTracks(ep.mediaSources.first())
+            applyDetailTracksForItem(ep, ep.mediaSources)
         }
         episodePlaybackJob?.cancel()
         episodePlaybackJob = viewModelScope.launch {
@@ -559,7 +628,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                 val info = c.getPlaybackInfo(ep.id, useCache = true)
                 if (detailActiveEpisode?.id == ep.id && info.mediaSources.isNotEmpty()) {
                     detailPlayback = info
-                    syncDefaultTracks(info.mediaSources.first())
+                    applyDetailTracksForItem(ep, info.mediaSources)
                 }
             }
         }
@@ -620,11 +689,21 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                     throw IllegalStateException("No playable media sources returned by server")
                 }
                 val playSessionId = info?.playSessionId.orEmpty().ifBlank { detailPlayback?.playSessionId.orEmpty() }
-                val chosenSrcIdx = if (useSelectedTracks) detailSourceIdx.coerceIn(0, sources.lastIndex) else 0
+                val srvKey = activeServerKey()
+                val (chosenSrcIdx, chosenAudioIdx, chosenSubIdx) = if (useSelectedTracks) {
+                    Triple(detailSourceIdx.coerceIn(0, sources.lastIndex), detailAudioIdx, detailSubIdx)
+                } else {
+                    val savedPref = playbackPrefs.getItemPref(srvKey, item.id)
+                        ?: if (item.seriesId.isNotBlank()) playbackPrefs.getSeriesPref(srvKey, item.seriesId) else null
+                    val matched = applyTrackPref(sources, savedPref)
+                    Triple(matched.sourceIdx, matched.audioIdx, matched.subIdx)
+                }
                 val src = sources[chosenSrcIdx]
-                val resolved = resolveTrackSelection(src, detailAudioIdx, detailSubIdx, useSelectedTracks)
+                val resolved = resolveTrackSelection(src, chosenAudioIdx, chosenSubIdx, useSelectedTracks = true)
                 val extSubUrl = resolved.chosenSub?.let { c.buildExternalSubtitleUrl(it) }
                 val streamUrl = c.buildStreamUrl(item.id, src, playSessionId)
+
+                recordPlaybackTrackSelection(item, sources, chosenSrcIdx, resolved.audioIdx, resolved.subIdx)
 
                 backStack.add(
                     Screen.Player(
