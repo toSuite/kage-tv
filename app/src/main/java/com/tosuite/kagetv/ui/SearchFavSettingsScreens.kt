@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -21,18 +23,23 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.BuildConfig
+import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.PersonRef
+import com.tosuite.kagetv.data.YEAR_PRESETS
 
 @Composable
 fun SearchScreen(vm: KageViewModel) {
@@ -245,37 +252,171 @@ fun SettingsScreen(vm: KageViewModel) {
 fun PersonWorksScreen(vm: KageViewModel, person: PersonRef) {
     val client = vm.client ?: return
 
+    // Local instant filter & sort state (0ms response, zero extra API calls)
+    val sortKeys = remember { listOf("sort_year", "sort_rating", "sort_name") }
+    var sortIdx by remember(person.id) { mutableIntStateOf(0) }
+    var sortDesc by remember(person.id) { mutableStateOf(true) }
+    var yearIdx by remember(person.id) { mutableIntStateOf(0) }
+    var selectedGenre by remember(person.id) { mutableStateOf("") }
+    var listView by remember(person.id) { mutableStateOf(false) }
+    var focusedWork by remember(person.id) { mutableStateOf<EmbyItem?>(null) }
+
+    val availableGenres = remember(vm.personWorks) {
+        vm.personWorks.flatMap { it.genres }.distinct().sorted()
+    }
+    val yearPreset = YEAR_PRESETS.getOrElse(yearIdx) { YEAR_PRESETS.first() }
+
+    val filteredWorks = remember(vm.personWorks, sortIdx, sortDesc, yearIdx, selectedGenre) {
+        val base = vm.personWorks.filter { item ->
+            val y = item.year()
+            val matchYear = (yearPreset.minYear == 0 || y >= yearPreset.minYear) &&
+                (yearPreset.maxYear == 0 || (y in 1..yearPreset.maxYear))
+            val matchGenre = selectedGenre.isBlank() || item.genres.any { it.equals(selectedGenre, ignoreCase = true) }
+            matchYear && matchGenre
+        }
+        when (sortIdx) {
+            0 -> if (sortDesc) base.sortedWith(compareByDescending<EmbyItem> { it.year() }.thenBy { it.name })
+            else base.sortedWith(compareBy<EmbyItem> { it.year() }.thenBy { it.name })
+            1 -> if (sortDesc) base.sortedWith(compareByDescending<EmbyItem> { it.communityRating }.thenBy { it.name })
+            else base.sortedWith(compareBy<EmbyItem> { it.communityRating }.thenBy { it.name })
+            else -> if (sortDesc) base.sortedByDescending { it.name.lowercase() }
+            else base.sortedBy { it.name.lowercase() }
+        }
+    }
+
+    val preview = focusedWork ?: filteredWorks.firstOrNull()
+    val orderArrow = if (sortDesc) "↓" else "↑"
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(KageColors.Bg)
-            .padding(horizontal = 36.dp, vertical = 22.dp)
+            .padding(horizontal = 32.dp, vertical = 18.dp)
     ) {
+        // Permanent Top Filter Bar matching LibraryScreen
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "▸ ${person.name}",
-                color = KageColors.Accent,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "(${vm.personWorks.size})",
-                color = KageColors.TextDim,
-                fontSize = 14.sp
-            )
-        }
-        Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "▸ ${person.name}",
+                    color = KageColors.Accent,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "(${filteredWorks.size}/${vm.personWorks.size})",
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+            }
 
-        if (vm.personWorks.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvChip(
+                    label = "${I18n.t(sortKeys[sortIdx])} $orderArrow",
+                    active = true,
+                    onClick = { sortIdx = (sortIdx + 1) % sortKeys.size }
+                )
+                TvChip(
+                    label = orderArrow,
+                    onClick = { sortDesc = !sortDesc }
+                )
+                TvChip(
+                    label = I18n.t(yearPreset.labelKey),
+                    active = yearIdx != 0,
+                    onClick = { yearIdx = (yearIdx + 1) % YEAR_PRESETS.size }
+                )
+                TvChip(
+                    label = selectedGenre.ifBlank { I18n.t("genre_all") },
+                    active = selectedGenre.isNotBlank(),
+                    onClick = {
+                        if (availableGenres.isNotEmpty()) {
+                            val opts = listOf("") + availableGenres
+                            val cur = opts.indexOf(selectedGenre).coerceAtLeast(0)
+                            selectedGenre = opts[(cur + 1) % opts.size]
+                        }
+                    }
+                )
+                TvChip(
+                    label = if (listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
+                    onClick = { listView = !listView }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Quiet 2-line focused preview bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(KageColors.SurfaceAlt)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (preview != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = preview.displayTitle(),
+                        color = KageColors.Text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    val rating = preview.ratingText()
+                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                    if (preview.type == "Series" && preview.recursiveItemCount > 0) {
+                        Text(I18n.tf("ep_count", preview.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+                    }
+                    val mins = preview.durationMinutes()
+                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+                    if (preview.genres.isNotEmpty()) {
+                        Text(preview.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    text = preview.overview.replace('\n', ' ').ifBlank { " " },
+                    color = KageColors.TextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                Text(
+                    text = if (vm.loading) I18n.t("loading") else I18n.t("empty"),
+                    color = KageColors.TextDim,
+                    fontSize = 13.sp
+                )
+                Text(" ", fontSize = 12.sp)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (filteredWorks.isEmpty()) {
             Text(
                 text = if (vm.loading) I18n.t("loading") else I18n.t("empty"),
                 color = KageColors.TextDim,
                 fontSize = 14.sp
             )
+        } else if (listView) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(filteredWorks, key = { it.id }) { item ->
+                    CompactItemRow(
+                        item = item,
+                        onFocused = { focusedWork = item },
+                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                    )
+                }
+            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(6),
@@ -284,10 +425,11 @@ fun PersonWorksScreen(vm: KageViewModel, person: PersonRef) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                items(vm.personWorks, key = { it.id }) { item ->
+                items(filteredWorks, key = { it.id }) { item ->
                     PosterCard(
                         item = item,
                         posterUrl = client.posterUrl(item, 260),
+                        onFocused = { focusedWork = item },
                         onClick = { vm.navigateTo(Screen.Detail(item)) }
                     )
                 }

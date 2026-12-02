@@ -344,7 +344,7 @@ class EmbyClient(
         return res.items
     }
 
-    suspend fun getPersonWorks(personId: String, limit: Int = 60): List<EmbyItem> {
+    suspend fun getPersonWorks(personId: String, limit: Int = 200): List<EmbyItem> {
         val ttl = 3L * 24 * 3600 * 1000
         readCache<ItemsResponse>("person_works", "$personId|$limit", ttl)?.let { return it.items }
         val raw = requestRaw(

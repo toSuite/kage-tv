@@ -467,7 +467,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             loading = true
             errorMsg = ""
             runCatching {
-                personWorks = c.getPersonWorks(person.id, 60)
+                personWorks = c.getPersonWorks(person.id, 200)
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load works"
             }
