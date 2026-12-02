@@ -1,5 +1,7 @@
 package com.tosuite.kagetv.ui
 
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
 import android.net.TrafficStats
 import android.net.Uri
 import android.os.Process
@@ -63,6 +65,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.MediaSource
@@ -551,6 +554,16 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     player = exoPlayer
                     useController = false
                     keepScreenOn = true
+                    subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            AndroidColor.WHITE,
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            AndroidColor.BLACK,
+                            Typeface.DEFAULT_BOLD
+                        )
+                    )
                 }
             },
             modifier = Modifier.fillMaxSize()
