@@ -21,10 +21,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridPrefetchScope
 import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
@@ -782,22 +782,22 @@ fun FocusedItemPreviewBar(
 
     val castVisible = item != null && castItemId == item.id && previewCast.isNotEmpty()
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(KageColors.SurfaceAlt)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center
-        ) {
-            if (item != null) {
+        if (item != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -810,54 +810,61 @@ fun FocusedItemPreviewBar(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     val rating = item.ratingText()
-                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp)
+                    if (rating.isNotBlank()) Text(rating, color = KageColors.Rating, fontSize = 13.sp, maxLines = 1)
                     if (item.type == "Series" && item.recursiveItemCount > 0) {
-                        Text(I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp)
+                        Text(I18n.tf("ep_count", item.recursiveItemCount), color = KageColors.Accent, fontSize = 13.sp, maxLines = 1)
                     }
                     val mins = item.durationMinutes()
-                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
+                    if (mins > 0) Text("${mins}m", color = KageColors.TextDim, fontSize = 13.sp, maxLines = 1)
                     if (item.genres.isNotEmpty()) {
-                        Text(item.genres.take(3).joinToString(" · "), color = KageColors.TextDim, fontSize = 12.sp)
+                        Text(
+                            text = item.genres.take(3).joinToString(" · "),
+                            color = KageColors.TextDim,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                Text(
-                    text = item.overview.replace('\n', ' ').ifBlank { " " },
-                    color = KageColors.TextDim,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                Text(
-                    text = if (loading) I18n.t("loading") else I18n.t("empty"),
-                    color = KageColors.TextDim,
-                    fontSize = 13.sp
-                )
-                Text(" ", fontSize = 12.sp)
-            }
-        }
 
-        AnimatedVisibility(
-            visible = castVisible,
-            enter = fadeIn(animationSpec = tween(durationMillis = 260)) +
-                slideInHorizontally(
-                    animationSpec = tween(durationMillis = 260),
-                    initialOffsetX = { it / 4 }
-                ),
-            exit = fadeOut(animationSpec = tween(durationMillis = 100))
-        ) {
-            Row(
-                modifier = Modifier.padding(start = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                previewCast.forEach { person ->
-                    MiniCastAvatar(
-                        person = person,
-                        avatarUrl = personAvatarUrl?.invoke(person.id).orEmpty()
-                    )
+                AnimatedVisibility(
+                    visible = castVisible,
+                    enter = fadeIn(animationSpec = tween(durationMillis = 260)) +
+                        slideInHorizontally(
+                            animationSpec = tween(durationMillis = 260),
+                            initialOffsetX = { it / 4 }
+                        ),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 100))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        previewCast.forEach { person ->
+                            MiniCastAvatar(
+                                person = person,
+                                avatarUrl = personAvatarUrl?.invoke(person.id).orEmpty()
+                            )
+                        }
+                    }
                 }
             }
+            Text(
+                text = item.overview.replace('\n', ' ').ifBlank { " " },
+                color = KageColors.TextDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(
+                text = if (loading) I18n.t("loading") else I18n.t("empty"),
+                color = KageColors.TextDim,
+                fontSize = 13.sp
+            )
+            Text(" ", fontSize = 12.sp)
         }
     }
 }
@@ -875,13 +882,13 @@ private fun MiniCastAvatar(
             .memoryCacheKey("cast80|$avatarUrl")
             .build()
     }
-    Column(
-        modifier = Modifier.width(50.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(20.dp)
                 .clip(CircleShape)
                 .background(KageColors.Surface)
                 .border(1.dp, KageColors.Border, CircleShape),
@@ -890,7 +897,7 @@ private fun MiniCastAvatar(
             Text(
                 text = person.name.firstOrNull()?.uppercase() ?: "?",
                 color = KageColors.TextDim,
-                fontSize = 11.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold
             )
             if (avatarUrl.isNotBlank()) {
@@ -902,15 +909,13 @@ private fun MiniCastAvatar(
                 )
             }
         }
-        Spacer(Modifier.height(2.dp))
         Text(
             text = person.name,
             color = KageColors.TextDim,
-            fontSize = 10.sp,
-            textAlign = TextAlign.Center,
+            fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.widthIn(max = 76.dp)
         )
     }
 }
