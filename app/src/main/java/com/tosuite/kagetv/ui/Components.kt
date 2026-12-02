@@ -146,8 +146,14 @@ fun PosterCard(
                 }
             }
 
-            // Watched / Favorite tag (top-left)
-            if (item.userData.isFavorite) {
+            // Top-left badge: Favorite heart and/or Series episode count
+            val topLeftBadge = buildList {
+                if (item.userData.isFavorite) add("♥")
+                if (item.type == "Series" && item.recursiveItemCount > 0) {
+                    add(I18n.tf("ep_count", item.recursiveItemCount))
+                }
+            }.joinToString(" ")
+            if (topLeftBadge.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -156,7 +162,12 @@ fun PosterCard(
                         .background(Color(0xCC1A1B26))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
-                    Text(text = "♥", color = KageColors.Error, fontSize = 11.sp)
+                    Text(
+                        text = topLeftBadge,
+                        color = if (item.userData.isFavorite && item.recursiveItemCount <= 0) KageColors.Error else KageColors.Accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -181,29 +192,36 @@ fun PosterCard(
         }
 
         Spacer(Modifier.height(5.dp))
-        Text(
-            text = item.shortTitle(),
-            color = if (focused) KageColors.Focus else KageColors.Text,
-            fontSize = 13.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val subMeta = buildList {
-            val y = item.year()
-            if (y > 0) add(y.toString())
-            if (item.type == "Series" && item.recursiveItemCount > 0) {
-                add(I18n.tf("ep_count", item.recursiveItemCount))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val titleMod = if (focused) {
+                Modifier
+                    .weight(1f)
+                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 400)
+            } else {
+                Modifier.weight(1f)
             }
-        }.joinToString(" · ")
-        if (subMeta.isNotBlank()) {
             Text(
-                text = subMeta,
-                color = KageColors.TextDim,
-                fontSize = 11.sp,
+                text = item.shortTitle(),
+                color = if (focused) KageColors.Focus else KageColors.Text,
+                fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = titleMod
             )
+            val y = item.year()
+            if (y > 0) {
+                Text(
+                    text = y.toString(),
+                    color = KageColors.TextDim,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
