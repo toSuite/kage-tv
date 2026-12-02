@@ -1,6 +1,7 @@
 package com.tosuite.kagetv.data
 
 import android.content.Context
+import com.tosuite.kagetv.KageApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -66,6 +67,15 @@ class EmbyClient(
 
     val httpClient: OkHttpClient = sharedHttpClient
     private val json: Json = sharedJson
+
+    @Volatile
+    private var imagePrefix: String = "/emby"
+
+    init {
+        KageApplication.activeUserAgent = userAgent
+        KageApplication.activeToken = token
+        KageApplication.activeAuthHeader = authHeader()
+    }
 
     private val cacheRoot: File by lazy {
         val hash = sha256("$baseUrl|$userId").take(12)
@@ -144,7 +154,10 @@ class EmbyClient(
                 var retryWithoutPrefix = false
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) return@withContext text
+                    if (resp.isSuccessful) {
+                        imagePrefix = if (p.startsWith("/emby/")) "/emby" else ""
+                        return@withContext text
+                    }
                     if (resp.code == 404 && p.startsWith("/emby/")) {
                         lastError = RuntimeException("HTTP ${resp.code}: $text")
                         retryWithoutPrefix = true
@@ -403,7 +416,7 @@ class EmbyClient(
     }
 
     fun personThumbUrl(personId: String, maxWidth: Int = 160): String {
-        return "$baseUrl/emby/Items/$personId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+        return "$baseUrl$imagePrefix/Items/$personId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
     }
 
     suspend fun getPlaybackInfo(itemId: String, useCache: Boolean = false): PlaybackInfoResponse {
@@ -429,15 +442,15 @@ class EmbyClient(
 
     fun posterUrl(item: EmbyItem, maxWidth: Int = 260): String {
         val targetId = if (item.type == "Episode" && item.seriesId.isNotBlank()) item.seriesId else item.id
-        return "$baseUrl/emby/Items/$targetId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+        return "$baseUrl$imagePrefix/Items/$targetId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
     }
 
     fun episodeThumbUrl(ep: EmbyItem, maxWidth: Int = 320): String {
-        return "$baseUrl/emby/Items/${ep.id}/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+        return "$baseUrl$imagePrefix/Items/${ep.id}/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
     }
 
     fun libraryThumbUrl(lib: EmbyItem, maxWidth: Int = 360): String {
-        return "$baseUrl/emby/Items/${lib.id}/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+        return "$baseUrl$imagePrefix/Items/${lib.id}/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
     }
 
     fun buildStreamUrl(itemId: String, source: MediaSource, playSessionId: String): String {
