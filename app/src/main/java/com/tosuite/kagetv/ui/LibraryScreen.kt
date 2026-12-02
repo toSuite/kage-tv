@@ -85,6 +85,29 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         }
     }
 
+    var filterEffectInitialized by remember(library.id) { mutableStateOf(false) }
+    LaunchedEffect(filter.sortIdx, filter.sortDesc, filter.minYear, filter.maxYear, filter.genre) {
+        if (filterEffectInitialized) {
+            gridState.scrollToItem(0, 0)
+            listState.scrollToItem(0, 0)
+        } else {
+            filterEffectInitialized = true
+        }
+    }
+
+    var viewToggleInitialized by remember(library.id) { mutableStateOf(false) }
+    LaunchedEffect(filter.listView) {
+        if (viewToggleInitialized) {
+            if (filter.listView) {
+                listState.scrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            } else {
+                gridState.scrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+        } else {
+            viewToggleInitialized = true
+        }
+    }
+
     val sortLabel = I18n.t(LIBRARY_SORT_OPTIONS.getOrElse(filter.sortIdx) { LIBRARY_SORT_OPTIONS.first() }.labelKey)
     val orderArrow = if (filter.sortDesc) "↓" else "↑"
     val yearPreset = YEAR_PRESETS.firstOrNull { it.minYear == filter.minYear && it.maxYear == filter.maxYear }

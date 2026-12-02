@@ -134,6 +134,30 @@ fun LocalMediaCollectionView(
         }
     }
 
+    var filterEffectInitialized by remember(stateKey) { mutableStateOf(false) }
+    LaunchedEffect(sortIdx, sortDesc, yearIdx, selectedGenre) {
+        if (filterEffectInitialized) {
+            gridState.scrollToItem(0, 0)
+            listState.scrollToItem(0, 0)
+            focusedWorkIdState.value = filteredItems.firstOrNull()?.id
+        } else {
+            filterEffectInitialized = true
+        }
+    }
+
+    var viewToggleInitialized by remember(stateKey) { mutableStateOf(false) }
+    LaunchedEffect(listView) {
+        if (viewToggleInitialized) {
+            if (listView) {
+                listState.scrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            } else {
+                gridState.scrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+        } else {
+            viewToggleInitialized = true
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
