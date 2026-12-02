@@ -122,9 +122,16 @@ data class EmbyItem(
     @SerialName("RecursiveItemCount") val recursiveItemCount: Int = 0,
     @SerialName("ChildCount") val childCount: Int = 0,
     @SerialName("People") val people: List<PersonRef> = emptyList(),
+    @SerialName("ProviderIds") val providerIds: Map<String, String> = emptyMap(),
     @SerialName("UserData") val userData: UserData = UserData(),
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList()
 ) {
+    fun providerId(key: String): String =
+        providerIds.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value?.trim().orEmpty()
+
+    fun imdbId(): String = providerId("Imdb")
+    fun tmdbId(): String = providerId("Tmdb")
+    fun doubanId(): String = providerId("Douban")
     fun year(): Int {
         if (productionYear > 0) return productionYear
         if (premiereDate.length >= 4) {

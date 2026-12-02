@@ -893,7 +893,7 @@ fun FocusedItemPreviewBar(
                             iterations = Int.MAX_VALUE,
                             initialDelayMillis = 250,
                             repeatDelayMillis = 1500,
-                            velocity = 24.dp
+                            velocity = 36.dp
                         )
                 )
             }
