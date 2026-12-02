@@ -195,6 +195,15 @@ class EmbyClient(
         return res.items
     }
 
+    suspend fun getItemCounts(): ItemCountsResponse {
+        val ttl = 30L * 60 * 1000
+        readCache<ItemCountsResponse>("counts", "counts", ttl)?.let { return it }
+        val raw = requestRaw("GET", "/Items/Counts", mapOf("UserId" to userId))
+        val res = json.decodeFromString<ItemCountsResponse>(raw)
+        writeCache("counts", "counts", res)
+        return res
+    }
+
     suspend fun getLibraryItems(
         libraryId: String,
         filter: LibraryFilter,

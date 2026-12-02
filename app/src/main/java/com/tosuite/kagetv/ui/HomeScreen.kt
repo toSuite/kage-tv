@@ -61,9 +61,7 @@ fun HomeScreen(vm: KageViewModel) {
     var focusRestored by remember { mutableStateOf(false) }
 
     val savedKeyValid = when {
-        ui.lastFocusKey in listOf("tab:search", "tab:favorites", "tab:settings") -> true
-        ui.lastFocusKey.startsWith("server:") ->
-            vm.cfg.servers.any { "server:${it.displayName()}" == ui.lastFocusKey }
+        ui.lastFocusKey in listOf("server_switcher", "tab:search", "tab:favorites", "tab:settings") -> true
         ui.lastFocusKey.startsWith("resume:") ->
             vm.resumeItems.any { "resume:${it.id}" == ui.lastFocusKey }
         ui.lastFocusKey.startsWith("lib:") ->
@@ -74,7 +72,7 @@ fun HomeScreen(vm: KageViewModel) {
         savedKeyValid -> ui.lastFocusKey
         vm.resumeItems.isNotEmpty() -> "resume:${vm.resumeItems.first().id}"
         vm.libraries.isNotEmpty() -> "lib:${vm.libraries.first().id}"
-        vm.cfg.servers.isNotEmpty() -> "server:${activeServer.ifBlank { vm.cfg.servers.first().displayName() }}"
+        vm.cfg.servers.isNotEmpty() -> "server_switcher"
         else -> "tab:search"
     }
 
@@ -120,26 +118,34 @@ fun HomeScreen(vm: KageViewModel) {
 
             Spacer(Modifier.width(18.dp))
 
-            LazyRow(
+            val servers = vm.cfg.servers
+            val shownIdx = (vm.pendingServerIdx ?: vm.activeServerIndex()).coerceIn(0, (servers.size - 1).coerceAtLeast(0))
+            val shownSrv = servers.getOrNull(shownIdx)
+            val isPendingSwitch = vm.pendingServerIdx != null
+            val serverChipLabel = if (shownSrv != null) {
+                val countSuffix = if (!isPendingSwitch && vm.activeServerTotalCount != null) {
+                    " (${String.format("%,d", vm.activeServerTotalCount)})"
+                } else ""
+                val pendingSuffix = if (isPendingSwitch) " …" else ""
+                "[${shownIdx + 1}/${servers.size}] ${shownSrv.displayName()}$countSuffix$pendingSuffix"
+            } else {
+                activeServer
+            }
+
+            Box(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                contentAlignment = Alignment.CenterStart
             ) {
-                items(vm.cfg.servers, key = { it.displayName() }) { srv ->
-                    val srvKey = "server:${srv.displayName()}"
+                if (serverChipLabel.isNotBlank()) {
                     TvChip(
-                        label = srv.displayName(),
-                        active = srv.displayName() == activeServer,
+                        label = serverChipLabel,
+                        active = true,
+                        marquee = true,
                         onClick = {
-                            saveHomeState(srvKey)
-                            if (srv.displayName() != activeServer) {
-                                vm.switchServer(srv)
-                            } else {
-                                // Clicking active server refreshes Home
-                                vm.loadHome(force = true)
-                            }
+                            saveHomeState("server_switcher")
+                            vm.cycleHomeServer()
                         },
-                        modifier = if (targetFocusKey == srvKey) Modifier.focusRequester(restoreFocusRequester) else Modifier
+                        modifier = if (targetFocusKey == "server_switcher") Modifier.focusRequester(restoreFocusRequester) else Modifier
                     )
                 }
             }

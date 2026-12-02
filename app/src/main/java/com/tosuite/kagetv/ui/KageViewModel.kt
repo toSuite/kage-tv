@@ -28,6 +28,7 @@ import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.resolveTrackSelection
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -98,9 +99,12 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var errorMsg by mutableStateOf("")
     var statusMsg by mutableStateOf("")
 
-    // Home state
+    // Home & global active server state
     var resumeItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var libraries by mutableStateOf<List<EmbyItem>>(emptyList())
+    var activeServerTotalCount by mutableStateOf<Int?>(null)
+    var pendingServerIdx by mutableStateOf<Int?>(null)
+    private var switchServerJob: Job? = null
     var homeUiState by mutableStateOf(HomeUiState())
 
     // Library state
@@ -254,13 +258,46 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun activeServerIndex(): Int {
+        val cur = cfg.currentServer()?.displayName().orEmpty()
+        return cfg.servers.indexOfFirst { it.displayName() == cur }.coerceAtLeast(0)
+    }
+
+    fun cycleHomeServer() {
+        val servers = cfg.servers
+        if (servers.size <= 1) {
+            loadHome(force = true)
+            return
+        }
+        val currentActiveIdx = activeServerIndex()
+        val baseIdx = pendingServerIdx ?: currentActiveIdx
+        val nextIdx = (baseIdx + 1) % servers.size
+        switchServerJob?.cancel()
+        if (nextIdx == currentActiveIdx) {
+            pendingServerIdx = null
+            return
+        }
+        pendingServerIdx = nextIdx
+        switchServerJob = viewModelScope.launch {
+            delay(500L)
+            val target = cfg.servers.getOrNull(nextIdx)
+            pendingServerIdx = null
+            if (target != null && target.displayName() != cfg.currentServer()?.displayName()) {
+                switchServer(target)
+            }
+        }
+    }
+
     fun switchServer(srv: ServerConfig) {
+        switchServerJob?.cancel()
+        pendingServerIdx = null
         val nextCfg = cfg.copy(activeServer = srv.displayName())
         cfg = nextCfg
         store.save(nextCfg)
         client = EmbyClient(getApplication(), nextCfg, srv)
         resumeItems = emptyList()
         libraries = emptyList()
+        activeServerTotalCount = null
         libraryItems = emptyList()
         homeUiState = HomeUiState()
         searchUiState = ScrollFocusState()
@@ -322,12 +359,16 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             if (force) {
                 c.clearCache("resume")
                 c.clearCache("views")
+                c.clearCache("counts")
             }
             loading = resumeItems.isEmpty() && libraries.isEmpty()
             errorMsg = ""
             runCatching {
                 resumeItems = c.getResume(20)
                 libraries = c.getLibraries()
+                runCatching { c.getItemCounts() }.onSuccess { counts ->
+                    activeServerTotalCount = counts.totalVideoTitles()
+                }
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load home"
             }

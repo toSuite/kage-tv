@@ -180,6 +180,16 @@ data class ItemsResponse(
 )
 
 @Serializable
+data class ItemCountsResponse(
+    @SerialName("MovieCount") val movieCount: Int = 0,
+    @SerialName("SeriesCount") val seriesCount: Int = 0,
+    @SerialName("EpisodeCount") val episodeCount: Int = 0,
+    @SerialName("BoxSetCount") val boxSetCount: Int = 0
+) {
+    fun totalVideoTitles(): Int = movieCount + seriesCount
+}
+
+@Serializable
 data class PlaybackInfoResponse(
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList(),
     @SerialName("PlaySessionId") val playSessionId: String = ""

@@ -1,8 +1,11 @@
 package com.tosuite.kagetv
 
 import com.tosuite.kagetv.data.EmbyItem
+import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.ItemCountsResponse
 import com.tosuite.kagetv.data.MediaSource
 import com.tosuite.kagetv.data.MediaStream
+import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
 import com.tosuite.kagetv.data.UserData
 import com.tosuite.kagetv.data.YearPreset
@@ -14,6 +17,8 @@ import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.filterAndSortWorks
 import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.resolveTrackSelection
+import com.tosuite.kagetv.ui.Screen
+import com.tosuite.kagetv.ui.buildBreadcrumbSegments
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -177,5 +182,52 @@ class CoreLogicTest {
         assertEquals("00:05", formatResumeTime(5L))
         assertEquals("42:05", formatResumeTime(42L * 60L + 5L))
         assertEquals("01:02:03", formatResumeTime(3600L + 2L * 60L + 3L))
+    }
+
+    @Test
+    fun buildBreadcrumbSegments_handlesAllPathsAndEdgeCases() {
+        I18n.init("en")
+        val lib = EmbyItem(id = "lib1", name = "Movies")
+        val movie = EmbyItem(id = "m1", name = "Inception", type = "Movie")
+        val ep = EmbyItem(id = "e1", name = "Pilot", type = "Episode", seriesName = "Patlabor")
+        val person = PersonRef(id = "p1", name = "Christopher Nolan")
+        val movie2 = EmbyItem(id = "m2", name = "Interstellar", type = "Movie")
+
+        // Home & unauthenticated Login -> empty
+        assertEquals(emptyList<String>(), buildBreadcrumbSegments("NAS", listOf(Screen.Home)))
+        assertEquals(emptyList<String>(), buildBreadcrumbSegments("", listOf(Screen.Login())))
+
+        // 2-level Library
+        assertEquals(listOf("NAS", "Movies"), buildBreadcrumbSegments("NAS", listOf(Screen.Home, Screen.Library(lib))))
+
+        // Home -> Detail (Continue Watching virtual level + Episode unified to Series name)
+        assertEquals(
+            listOf("NAS", "Continue Watching", "Patlabor"),
+            buildBreadcrumbSegments("NAS", listOf(Screen.Home, Screen.Detail(ep)))
+        )
+
+        // Standard 3-level Library -> Detail
+        assertEquals(
+            listOf("NAS", "Movies", "Inception"),
+            buildBreadcrumbSegments("NAS", listOf(Screen.Home, Screen.Library(lib), Screen.Detail(movie)))
+        )
+
+        // Deeply nested Detail -> Person -> Detail collapses to Server › … › Parent › Current
+        assertEquals(
+            listOf("NAS", "…", "Christopher Nolan", "Interstellar"),
+            buildBreadcrumbSegments(
+                "NAS",
+                listOf(
+                    Screen.Home,
+                    Screen.Library(lib),
+                    Screen.Detail(movie),
+                    Screen.PersonWorks(person),
+                    Screen.Detail(movie2)
+                )
+            )
+        )
+
+        // ItemCountsResponse totalVideoTitles sums MovieCount + SeriesCount
+        assertEquals(965, ItemCountsResponse(movieCount = 820, seriesCount = 145, episodeCount = 4310).totalVideoTitles())
     }
 }
