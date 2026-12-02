@@ -1,6 +1,7 @@
 package com.tosuite.kagetv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,17 +11,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +38,8 @@ fun SettingsScreen(vm: KageViewModel) {
     val firstFocusRequester = remember { FocusRequester() }
     val langFocusRequester = remember { FocusRequester() }
     var focusRestored by remember(vm.langVersion) { mutableStateOf(false) }
+    var versionTaps by remember { mutableIntStateOf(0) }
+    var versionFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(vm.cfg.servers.size, vm.langVersion) {
         if (!focusRestored) {
@@ -130,13 +137,47 @@ fun SettingsScreen(vm: KageViewModel) {
             }
         }
 
-        // Section 3: About (dynamic version + GitHub repo URL)
+        // Section 3: About (dynamic version + GitHub repo URL; 5x click on version unlocks backup tools)
         item {
             Spacer(Modifier.height(8.dp))
             Text(I18n.t("sec_about"), color = KageColors.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
-            Text("${I18n.t("version_label")}: ${BuildConfig.VERSION_NAME}", color = KageColors.Text, fontSize = 14.sp)
+            Text(
+                text = "${I18n.t("version_label")}: ${BuildConfig.VERSION_NAME}",
+                color = if (versionFocused) KageColors.Focus else KageColors.Text,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .onFocusChanged { versionFocused = it.isFocused }
+                    .clickable {
+                        if (versionTaps < 5) versionTaps++
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
             Text("${I18n.t("github_label")}: ${BuildConfig.REPO_URL}", color = KageColors.TextDim, fontSize = 14.sp)
+        }
+
+        if (versionTaps >= 5) {
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvChip(
+                        label = "⬆ Export Backup",
+                        onClick = { vm.exportUserData() }
+                    )
+                    TvChip(
+                        label = "⬇ Import Backup",
+                        onClick = { vm.importUserData() }
+                    )
+                }
+            }
+            if (vm.errorMsg.isNotBlank()) {
+                item {
+                    Text("• ${vm.errorMsg}", color = KageColors.Error, fontSize = 13.sp)
+                }
+            }
         }
     }
 }

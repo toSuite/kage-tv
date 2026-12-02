@@ -34,6 +34,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
 
 sealed interface Screen {
     data class Login(val editIndex: Int = -1) : Screen
@@ -108,6 +112,14 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         val resumeItems: List<EmbyItem>,
         val libraries: List<EmbyItem>,
         val totalCount: Int?
+    )
+
+    @Serializable
+    private data class UserDataBackup(
+        val version: Int = 1,
+        val configJson: String = "",
+        val playbackPrefsJson: String = "",
+        val searchHistoryJson: String = ""
     )
 
     // Home & global active server state
@@ -393,6 +405,94 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().imageLoader.memoryCache?.clear()
         getApplication<Application>().imageLoader.diskCache?.clear()
         statusMsg = I18n.t("cache_cleared")
+    }
+
+    private fun backupFile(): File? {
+        val dir = getApplication<Application>().getExternalFilesDir(null) ?: return null
+        return File(dir, "kage_backup.json")
+    }
+
+    fun exportUserData(): Boolean {
+        val app = getApplication<Application>()
+        val out = backupFile()
+        if (out == null) {
+            errorMsg = "External storage unavailable"
+            return false
+        }
+        return runCatching {
+            val readOrEmpty = { name: String ->
+                val f = File(app.filesDir, name)
+                if (f.exists()) f.readText() else ""
+            }
+            val bundle = UserDataBackup(
+                version = 1,
+                configJson = readOrEmpty("config.json"),
+                playbackPrefsJson = readOrEmpty("playback_prefs.json"),
+                searchHistoryJson = readOrEmpty("search_history.json")
+            )
+            val serializer = Json { prettyPrint = true; encodeDefaults = true }
+            out.writeText(serializer.encodeToString(bundle))
+            errorMsg = ""
+            statusMsg = "Exported → ${out.absolutePath}"
+            true
+        }.getOrElse { e ->
+            errorMsg = e.message ?: "Export failed"
+            false
+        }
+    }
+
+    fun importUserData(): Boolean {
+        val app = getApplication<Application>()
+        val src = backupFile()
+        if (src == null || !src.exists()) {
+            errorMsg = "Backup not found: ${src?.absolutePath ?: "kage_backup.json"}"
+            return false
+        }
+        return runCatching {
+            val parser = Json { ignoreUnknownKeys = true }
+            val bundle = parser.decodeFromString<UserDataBackup>(src.readText())
+            if (bundle.configJson.isBlank()) {
+                errorMsg = "Invalid backup: empty config"
+                return false
+            }
+            val writeFile = { name: String, content: String ->
+                if (content.isNotBlank()) {
+                    File(app.filesDir, name).writeText(content)
+                }
+            }
+            writeFile("config.json", bundle.configJson)
+            writeFile("playback_prefs.json", bundle.playbackPrefsJson)
+            writeFile("search_history.json", bundle.searchHistoryJson)
+
+            val loadedCfg = store.load()
+            cfg = loadedCfg
+            playbackPrefs.reload()
+            searchHistory.reload()
+            I18n.init(loadedCfg.language)
+            langVersion++
+            homeSnapshots.clear()
+            personWorksStates.clear()
+            personWorksPersonId = ""
+
+            val srv = loadedCfg.currentServer()
+            if (srv != null && srv.token.isNotBlank()) {
+                client = EmbyClient(app, loadedCfg, srv)
+                searchEntries = searchHistory.getEntries(srv.displayName())
+                resumeItems = emptyList()
+                libraries = emptyList()
+                activeServerTotalCount = null
+                homeUiState = HomeUiState()
+                backStack.clear()
+                backStack.add(Screen.Home)
+                loadHome(force = false)
+            }
+            errorMsg = ""
+            statusMsg = "Imported ${loadedCfg.servers.size} server(s)"
+            true
+        }.getOrElse { e ->
+            errorMsg = e.message ?: "Import failed"
+            false
+        }
     }
 
     fun loadHome(force: Boolean) {

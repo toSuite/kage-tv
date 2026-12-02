@@ -49,6 +49,10 @@ class SearchHistoryStore(private val context: Context) {
 
     private var cache: SearchHistoryData = loadFromDisk()
 
+    fun reload() {
+        cache = loadFromDisk()
+    }
+
     private fun loadFromDisk(): SearchHistoryData {
         if (!file.exists()) return SearchHistoryData()
         return runCatching {

@@ -1,6 +1,7 @@
 package com.tosuite.kagetv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,6 +45,8 @@ fun LoginScreen(vm: KageViewModel, editIndex: Int) {
     var password by remember(editIndex) { mutableStateOf("") }
     var alias by remember(editIndex) { mutableStateOf(existing?.name ?: "") }
     var customUa by remember(editIndex) { mutableStateOf(existing?.userAgent ?: "") }
+    var versionTaps by remember { mutableIntStateOf(0) }
+    var versionFocused by remember { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = KageColors.Focus,
@@ -70,9 +75,25 @@ fun LoginScreen(vm: KageViewModel, editIndex: Int) {
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("▶ kage", color = KageColors.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(BuildConfig.VERSION_NAME, color = KageColors.TextDim, fontSize = 14.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .onFocusChanged { versionFocused = it.isFocused }
+                    .clickable {
+                        if (versionTaps < 5) versionTaps++
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            ) {
+                Text("▶ kage", color = if (versionFocused) KageColors.Focus else KageColors.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(BuildConfig.VERSION_NAME, color = if (versionFocused) KageColors.Focus else KageColors.TextDim, fontSize = 14.sp)
+            }
+            if (versionTaps >= 5) {
+                TvChip(
+                    label = "⬇ Import Backup",
+                    onClick = { vm.importUserData() }
+                )
             }
             BreadcrumbTitle(
                 prefixSegments = vm.breadcrumbParentSegments(),

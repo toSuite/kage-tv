@@ -23,6 +23,10 @@ class PlaybackPrefsStore(private val context: Context) {
 
     private var cache: PlaybackPrefsData = loadFromDisk()
 
+    fun reload() {
+        cache = loadFromDisk()
+    }
+
     private fun loadFromDisk(): PlaybackPrefsData {
         if (!file.exists()) return PlaybackPrefsData()
         return runCatching {
