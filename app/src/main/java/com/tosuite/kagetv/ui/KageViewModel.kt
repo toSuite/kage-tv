@@ -29,11 +29,13 @@ import com.tosuite.kagetv.data.buildTrackPref
 import com.tosuite.kagetv.data.defaultAudioIndex
 import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.resolveTrackSelection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -182,6 +184,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var langVersion by mutableStateOf(0)
     var pendingLanguage by mutableStateOf<String?>(null)
     var settingsLastFocusKey by mutableStateOf("")
+    var metadataCacheBytes by mutableStateOf(0L)
+    var imageCacheBytes by mutableStateOf(0L)
     private var langSwitchJob: Job? = null
 
     init {
@@ -212,6 +216,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             is Screen.Favorites -> loadFavorites(force = false)
             is Screen.Settings -> {
                 settingsLastFocusKey = ""
+                refreshCacheSizes()
             }
             else -> Unit
         }
@@ -403,11 +408,64 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         store.save(cfg)
     }
 
-    fun clearAllCache() {
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    fun refreshCacheSizes() {
+        val cacheDir = getApplication<Application>().cacheDir
+        viewModelScope.launch {
+            val (metaBytes, imgBytes) = withContext(Dispatchers.IO) {
+                dirSizeBytes(File(cacheDir, "api_cache")) to dirSizeBytes(File(cacheDir, "posters"))
+            }
+            metadataCacheBytes = metaBytes
+            imageCacheBytes = imgBytes
+        }
+    }
+
+    fun clearMetadataCache() {
+        val cacheDir = getApplication<Application>().cacheDir
         homeSnapshots.clear()
         client?.clearCache("")
-        getApplication<Application>().imageLoader.memoryCache?.clear()
-        getApplication<Application>().imageLoader.diskCache?.clear()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val apiDir = File(cacheDir, "api_cache")
+                    apiDir.deleteRecursively()
+                    apiDir.mkdirs()
+                }
+            }
+            metadataCacheBytes = 0L
+            statusMsg = I18n.t("meta_cache_cleared")
+            refreshCacheSizes()
+        }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearImageCache() {
+        val app = getApplication<Application>()
+        app.imageLoader.memoryCache?.clear()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { app.imageLoader.diskCache?.clear() }
+                runCatching {
+                    val postersDir = File(app.cacheDir, "posters")
+                    postersDir.deleteRecursively()
+                    postersDir.mkdirs()
+                }
+            }
+            imageCacheBytes = 0L
+            statusMsg = I18n.t("image_cache_cleared")
+            refreshCacheSizes()
+        }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearAllCache() {
+        clearMetadataCache()
+        clearImageCache()
         statusMsg = I18n.t("cache_cleared")
     }
 
