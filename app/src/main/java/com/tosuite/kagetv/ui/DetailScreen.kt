@@ -74,15 +74,13 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
         }
     }
 
-    val bringIntoViewSpec = remember(keepTopPinned) {
+    val horizontalBringIntoViewSpec = remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(
                 offset: Float,
                 size: Float,
                 containerSize: Float
             ): Float {
-                // Keep viewport pinned at top until focus moves down to More Like This
-                if (keepTopPinned) return 0f
                 val margin = 48f
                 val trailingEdge = offset + size
                 return when {
@@ -90,6 +88,20 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                     trailingEdge > containerSize - margin -> trailingEdge - (containerSize - margin)
                     else -> 0f
                 }
+            }
+        }
+    }
+
+    val bringIntoViewSpec = remember(keepTopPinned) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float
+            ): Float {
+                // Keep vertical viewport pinned at top until focus moves down to More Like This
+                if (keepTopPinned) return 0f
+                return horizontalBringIntoViewSpec.calculateScrollDistance(offset, size, containerSize)
             }
         }
     }
@@ -305,37 +317,39 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
             // Horizontal Seasons + 16:9 Episodes Strip (for Series — 1-2 ↑ clicks back to tracks/play!)
             if (isSeries && (vm.detailSeasons.isNotEmpty() || vm.detailEpisodes.isNotEmpty())) {
                 item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { episodesSectionFocused = it.hasFocus },
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (vm.detailSeasons.size > 1) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                itemsIndexed(vm.detailSeasons, key = { _, s -> s.id }) { idx, season ->
-                                    TvChip(
-                                        label = season.name,
-                                        active = idx == vm.detailSelectedSeasonIdx,
-                                        onClick = { vm.selectSeason(item.id, idx) }
-                                    )
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { episodesSectionFocused = it.hasFocus },
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (vm.detailSeasons.size > 1) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    itemsIndexed(vm.detailSeasons, key = { _, s -> s.id }) { idx, season ->
+                                        TvChip(
+                                            label = season.name,
+                                            active = idx == vm.detailSelectedSeasonIdx,
+                                            onClick = { vm.selectSeason(item.id, idx) }
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        if (vm.detailEpisodes.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                items(vm.detailEpisodes, key = { it.id }) { ep ->
-                                    EpisodeCard(
-                                        episode = ep,
-                                        thumbUrl = client.episodeThumbUrl(ep, 320),
-                                        active = vm.detailActiveEpisode?.id == ep.id,
-                                        onFocused = { vm.selectActiveEpisode(ep) },
-                                        onClick = {
-                                            vm.selectActiveEpisode(ep)
-                                            vm.startPlayback(ep, useSelectedTracks = true)
-                                        }
-                                    )
+                            if (vm.detailEpisodes.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    items(vm.detailEpisodes, key = { it.id }) { ep ->
+                                        EpisodeCard(
+                                            episode = ep,
+                                            thumbUrl = client.episodeThumbUrl(ep, 320),
+                                            active = vm.detailActiveEpisode?.id == ep.id,
+                                            onFocused = { vm.selectActiveEpisode(ep) },
+                                            onClick = {
+                                                vm.selectActiveEpisode(ep)
+                                                vm.startPlayback(ep, useSelectedTracks = true)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
