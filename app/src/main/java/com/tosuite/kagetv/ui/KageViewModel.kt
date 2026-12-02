@@ -661,7 +661,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         val c = client ?: return
         episodePlaybackJob?.cancel()
         detailItem = item
-        detailActiveEpisode = null
+        detailActiveEpisode = if (item.type == "Episode") item else null
         detailPlayback = null
         detailSourceIdx = 0
         detailAudioIdx = 0
