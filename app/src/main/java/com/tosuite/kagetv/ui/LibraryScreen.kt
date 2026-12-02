@@ -28,10 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +45,7 @@ import com.tosuite.kagetv.data.LIBRARY_SORT_OPTIONS
 import com.tosuite.kagetv.data.YEAR_PRESETS
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     val client = vm.client ?: return
@@ -120,7 +123,10 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.focusRestorer(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 TvChip(
                     label = "$sortLabel $orderArrow",
                     active = true,

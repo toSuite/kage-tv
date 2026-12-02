@@ -27,11 +27,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,6 +46,7 @@ import coil.compose.AsyncImage
 import com.tosuite.kagetv.BuildConfig
 import com.tosuite.kagetv.data.I18n
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(vm: KageViewModel) {
     val client = vm.client ?: return
@@ -105,7 +108,9 @@ fun HomeScreen(vm: KageViewModel) {
             if (v.startsWith("dev-") && v.length > 11) v.take(11) else v
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRestorer(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -211,6 +216,7 @@ fun HomeScreen(vm: KageViewModel) {
                     } else {
                         LazyRow(
                             state = resumeRowState,
+                            modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
@@ -251,6 +257,7 @@ fun HomeScreen(vm: KageViewModel) {
                     } else {
                         LazyRow(
                             state = libRowState,
+                            modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
