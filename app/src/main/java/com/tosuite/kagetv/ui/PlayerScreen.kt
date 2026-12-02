@@ -506,12 +506,6 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (showNextCard) return@onKeyEvent false
                 if (hudRowHasFocus) {
-                    if (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) {
-                        showHud = false
-                        hudRowHasFocus = false
-                        runCatching { playerFocusRequester.requestFocus() }
-                        return@onKeyEvent true
-                    }
                     lastInteractionMs = System.currentTimeMillis()
                     return@onKeyEvent false
                 }
@@ -597,8 +591,8 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                     lastInteractionMs = System.currentTimeMillis()
                 },
-                onCycleSource = {
-                    val nextSrcIdx = (pendingSourceIdx + 1) % allSources.size
+                onCycleSource = { delta ->
+                    val nextSrcIdx = Math.floorMod(pendingSourceIdx + delta, allSources.size)
                     val nextSrc = allSources[nextSrcIdx]
                     val nextAudioIdx = defaultAudioIndex(nextSrc)
                     val nextSubIdx = defaultSubtitleIndex(nextSrc)
@@ -607,18 +601,18 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     pendingSubIdx = nextSubIdx
                     scheduleCommitSwitch(nextSrcIdx, nextAudioIdx, nextSubIdx)
                 },
-                onCycleAudio = {
+                onCycleAudio = { delta ->
                     val audios = shownSrc.audioStreams()
                     if (audios.isNotEmpty()) {
-                        val nextAudioIdx = (pendingAudioIdx + 1) % audios.size
+                        val nextAudioIdx = Math.floorMod(pendingAudioIdx + delta, audios.size)
                         pendingAudioIdx = nextAudioIdx
                         scheduleCommitSwitch(pendingSourceIdx, nextAudioIdx, pendingSubIdx)
                     }
                 },
-                onCycleSubtitle = {
+                onCycleSubtitle = { delta ->
                     val subs = shownSrc.subtitleStreams()
                     if (subs.isNotEmpty()) {
-                        val nextSubIdx = (pendingSubIdx + 1) % (subs.size + 1)
+                        val nextSubIdx = Math.floorMod(pendingSubIdx + delta, subs.size + 1)
                         pendingSubIdx = nextSubIdx
                         scheduleCommitSwitch(pendingSourceIdx, pendingAudioIdx, nextSubIdx)
                     }

@@ -1,5 +1,6 @@
 package com.tosuite.kagetv.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,9 +58,9 @@ internal fun BoxScope.PlayerHudOverlay(
     hudFocusRequester: FocusRequester,
     onHudFocusChanged: (Boolean) -> Unit,
     onTogglePause: () -> Unit,
-    onCycleSource: () -> Unit,
-    onCycleAudio: () -> Unit,
-    onCycleSubtitle: () -> Unit
+    onCycleSource: (Int) -> Unit,
+    onCycleAudio: (Int) -> Unit,
+    onCycleSubtitle: (Int) -> Unit
 ) {
     val aheadSec = ((bufferedPosMs - posMs) / 1000L).coerceAtLeast(0L)
     val speedText = formatSpeed(speedBytesPerSec)
@@ -170,33 +174,61 @@ internal fun BoxScope.PlayerHudOverlay(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            fun Modifier.upDownCycle(onDelta: (Int) -> Unit): Modifier = onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        onDelta(-1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        onDelta(1)
+                        true
+                    }
+                    else -> false
+                }
+            }
+
             TvChip(
                 label = if (isPaused) I18n.t("btn_play_short") else I18n.t("btn_pause"),
                 onClick = onTogglePause,
-                modifier = Modifier.focusRequester(hudFocusRequester)
+                modifier = Modifier
+                    .focusRequester(hudFocusRequester)
+                    .onPreviewKeyEvent { ev ->
+                        // Consume ↑/↓ on Pause button so they never dismiss or escape the HUD
+                        ev.type == KeyEventType.KeyDown &&
+                            (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP ||
+                                ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN)
+                    }
             )
 
             if (allSources.size > 1) {
                 TvChip(
                     label = formatSourceChipLabel(allSources, pendingSourceIdx, pendingSuffix),
                     marquee = true,
-                    onClick = onCycleSource,
-                    modifier = Modifier.weight(1f, fill = false)
+                    onClick = { onCycleSource(1) },
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .upDownCycle(onCycleSource)
                 )
             }
 
             TvChip(
                 label = formatAudioChipLabel(shownSrc, pendingAudioIdx, pendingSuffix),
                 marquee = true,
-                onClick = onCycleAudio,
-                modifier = Modifier.weight(1f, fill = false)
+                onClick = { onCycleAudio(1) },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .upDownCycle(onCycleAudio)
             )
 
             TvChip(
                 label = formatSubtitleChipLabel(shownSrc, pendingSubIdx, pendingSuffix),
                 marquee = true,
-                onClick = onCycleSubtitle,
-                modifier = Modifier.weight(1f, fill = false)
+                onClick = { onCycleSubtitle(1) },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .upDownCycle(onCycleSubtitle)
             )
         }
 
