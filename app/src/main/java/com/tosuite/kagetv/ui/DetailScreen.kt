@@ -374,22 +374,38 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                 }
             }
 
-            // More Like This
-            if (vm.detailSimilar.isNotEmpty()) {
+            // Cast & Crew (default 6 avatars + "All (N)" expand card)
+            val allPeople = remember(item.id, item.people) {
+                val directors = item.people.filter { it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+                val others = item.people.filter { !it.type.equals("Director", ignoreCase = true) && it.id.isNotBlank() }
+                (directors + others).distinctBy { it.id }
+            }
+            if (allPeople.isNotEmpty()) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(I18n.t("sec_similar"), color = KageColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            items(vm.detailSimilar, key = { it.id }) { sim ->
-                                PosterCard(
-                                    item = sim,
-                                    posterUrl = client.posterUrl(sim, 260),
-                                    width = 126.dp,
-                                    onClick = { vm.navigateTo(Screen.Detail(sim)) }
-                                )
+                    var showAllCast by remember(item.id) { mutableStateOf(false) }
+                    val visiblePeople = if (showAllCast || allPeople.size <= 6) allPeople else allPeople.take(6)
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(I18n.t("sec_cast"), color = KageColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                items(visiblePeople, key = { it.id }) { person ->
+                                    PersonCard(
+                                        person = person,
+                                        avatarUrl = client.personThumbUrl(person.id, 160),
+                                        onClick = { vm.navigateTo(Screen.PersonWorks(person)) }
+                                    )
+                                }
+                                if (!showAllCast && allPeople.size > 6) {
+                                    item(key = "more_cast") {
+                                        MorePeopleCard(
+                                            totalCount = allPeople.size,
+                                            onClick = { showAllCast = true }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

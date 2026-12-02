@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tosuite.kagetv.BuildConfig
 import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.PersonRef
 
 @Composable
 fun SearchScreen(vm: KageViewModel) {
@@ -236,6 +237,61 @@ fun SettingsScreen(vm: KageViewModel) {
             Spacer(Modifier.height(6.dp))
             Text("${I18n.t("version_label")}: ${BuildConfig.VERSION_NAME}", color = KageColors.Text, fontSize = 14.sp)
             Text("${I18n.t("github_label")}: ${BuildConfig.REPO_URL}", color = KageColors.TextDim, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun PersonWorksScreen(vm: KageViewModel, person: PersonRef) {
+    val client = vm.client ?: return
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KageColors.Bg)
+            .padding(horizontal = 36.dp, vertical = 22.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "▸ ${person.name}",
+                color = KageColors.Accent,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "(${vm.personWorks.size})",
+                color = KageColors.TextDim,
+                fontSize = 14.sp
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        if (vm.personWorks.isEmpty()) {
+            Text(
+                text = if (vm.loading) I18n.t("loading") else I18n.t("empty"),
+                color = KageColors.TextDim,
+                fontSize = 14.sp
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                items(vm.personWorks, key = { it.id }) { item ->
+                    PosterCard(
+                        item = item,
+                        posterUrl = client.posterUrl(item, 260),
+                        onClick = { vm.navigateTo(Screen.Detail(item)) }
+                    )
+                }
+            }
         }
     }
 }

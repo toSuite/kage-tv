@@ -344,6 +344,31 @@ class EmbyClient(
         return res.items
     }
 
+    suspend fun getPersonWorks(personId: String, limit: Int = 60): List<EmbyItem> {
+        val ttl = 3L * 24 * 3600 * 1000
+        readCache<ItemsResponse>("person_works", "$personId|$limit", ttl)?.let { return it.items }
+        val raw = requestRaw(
+            "GET",
+            "/Users/$userId/Items",
+            mapOf(
+                "PersonIds" to personId,
+                "Recursive" to "true",
+                "IncludeItemTypes" to "Movie,Series",
+                "SortBy" to "PremiereDate,ProductionYear,SortName",
+                "SortOrder" to "Descending",
+                "Limit" to limit.toString(),
+                "Fields" to "Overview,UserData,Genres,OriginalTitle,ProductionYear,PremiereDate,CommunityRating,RecursiveItemCount"
+            )
+        )
+        val res = json.decodeFromString<ItemsResponse>(raw)
+        writeCache("person_works", "$personId|$limit", res)
+        return res.items
+    }
+
+    fun personThumbUrl(personId: String, maxWidth: Int = 160): String {
+        return "$baseUrl/emby/Items/$personId/Images/Primary?maxWidth=$maxWidth&quality=75&api_key=$token"
+    }
+
     suspend fun getPlaybackInfo(itemId: String, useCache: Boolean = false): PlaybackInfoResponse {
         val ttl = 7L * 24 * 3600 * 1000
         if (useCache) {

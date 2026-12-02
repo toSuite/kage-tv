@@ -16,6 +16,7 @@ import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.LIBRARY_SORT_OPTIONS
 import com.tosuite.kagetv.data.LibraryFilter
 import com.tosuite.kagetv.data.MediaSource
+import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.PlaybackInfoResponse
 import com.tosuite.kagetv.data.ServerConfig
 import com.tosuite.kagetv.data.YEAR_PRESETS
@@ -27,6 +28,7 @@ sealed interface Screen {
     data object Home : Screen
     data class Library(val library: EmbyItem) : Screen
     data class Detail(val item: EmbyItem) : Screen
+    data class PersonWorks(val person: PersonRef) : Screen
     data object Search : Screen
     data object Favorites : Screen
     data object Settings : Screen
@@ -91,7 +93,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
     var detailSeasons by mutableStateOf<List<EmbyItem>>(emptyList())
     var detailSelectedSeasonIdx by mutableStateOf(0)
     var detailEpisodes by mutableStateOf<List<EmbyItem>>(emptyList())
-    var detailSimilar by mutableStateOf<List<EmbyItem>>(emptyList())
+    var personWorks by mutableStateOf<List<EmbyItem>>(emptyList())
     private var episodePlaybackJob: Job? = null
 
     // Language tick so Compose recomposes when user toggles language
@@ -117,6 +119,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             is Screen.Home -> loadHome(force = false)
             is Screen.Library -> openLibrary(screen.library)
             is Screen.Detail -> loadDetail(screen.item)
+            is Screen.PersonWorks -> loadPersonWorks(screen.person)
             is Screen.Favorites -> loadFavorites(force = false)
             else -> Unit
         }
@@ -378,7 +381,6 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         detailSeasons = emptyList()
         detailSelectedSeasonIdx = 0
         detailEpisodes = emptyList()
-        detailSimilar = emptyList()
 
         viewModelScope.launch {
             loading = true
@@ -413,9 +415,12 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         } ?: item
                         selectActiveEpisode(matchedEp)
-                        detailSimilar = c.getSimilar(series.id, 18)
                     }
                     item.type == "Series" -> {
+                        // Fetch full series item (cached 7d) to get People / full metadata
+                        runCatching { c.getItem(item.id) }.onSuccess { full ->
+                            detailItem = full.copy(userData = item.userData)
+                        }
                         val seasons = c.getSeasons(item.id)
                         detailSeasons = seasons
                         val firstSeason = seasons.firstOrNull()
@@ -427,13 +432,17 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                                 selectActiveEpisode(targetEp)
                             }
                         }
-                        detailSimilar = c.getSimilar(item.id, 18)
                     }
                     !item.isContainer() -> {
                         if (item.mediaSources.isNotEmpty()) {
-                            val prefill = PlaybackInfoResponse(mediaSources = item.mediaSources)
-                            detailPlayback = prefill
+                            detailPlayback = PlaybackInfoResponse(mediaSources = item.mediaSources)
                             syncDefaultTracks(item.mediaSources.first())
+                        }
+                        runCatching { c.getItem(item.id) }.onSuccess { full ->
+                            detailItem = full.copy(
+                                userData = if (item.userData.playbackPositionTicks > 0) item.userData else full.userData,
+                                mediaSources = full.mediaSources.ifEmpty { item.mediaSources }
+                            )
                         }
                         runCatching { c.getPlaybackInfo(item.id, useCache = true) }.onSuccess { info ->
                             if (info.mediaSources.isNotEmpty()) {
@@ -441,14 +450,26 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
                                 syncDefaultTracks(info.mediaSources.first())
                             }
                         }
-                        detailSimilar = c.getSimilar(item.id, 18)
                     }
-                    else -> {
-                        detailSimilar = c.getSimilar(item.id, 18)
-                    }
+                    else -> Unit
                 }
             }.onFailure { e ->
                 errorMsg = e.message ?: "Failed to load details"
+            }
+            loading = false
+        }
+    }
+
+    private fun loadPersonWorks(person: PersonRef) {
+        val c = client ?: return
+        personWorks = emptyList()
+        viewModelScope.launch {
+            loading = true
+            errorMsg = ""
+            runCatching {
+                personWorks = c.getPersonWorks(person.id, 60)
+            }.onFailure { e ->
+                errorMsg = e.message ?: "Failed to load works"
             }
             loading = false
         }

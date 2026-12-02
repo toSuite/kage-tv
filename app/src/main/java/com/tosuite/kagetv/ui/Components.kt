@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
+import com.tosuite.kagetv.data.PersonRef
 
 @Composable
 fun TvChip(
@@ -378,5 +381,126 @@ fun CompactItemRow(
             val mins = item.durationMinutes()
             if (mins > 0) Text(text = "${mins}m", color = KageColors.TextDim, fontSize = 13.sp)
         }
+    }
+}
+
+@Composable
+fun PersonCard(
+    person: PersonRef,
+    avatarUrl: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val subtitle = when {
+        person.type.equals("Director", ignoreCase = true) -> I18n.t("role_director")
+        person.role.isNotBlank() -> person.role
+        else -> person.type
+    }
+
+    Column(
+        modifier = modifier
+            .width(96.dp)
+            .scale(if (focused) 1.06f else 1f)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .width(74.dp)
+                .height(74.dp)
+                .clip(CircleShape)
+                .background(KageColors.Surface)
+                .border(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    color = if (focused) KageColors.Focus else KageColors.Border,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = person.name.trim().take(1).uppercase(),
+                color = KageColors.TextDim,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = person.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = person.name,
+            color = if (focused) KageColors.Focus else KageColors.Text,
+            fontSize = 12.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                color = KageColors.TextDim,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+fun MorePeopleCard(
+    totalCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .width(96.dp)
+            .scale(if (focused) 1.06f else 1f)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .width(74.dp)
+                .height(74.dp)
+                .clip(CircleShape)
+                .background(if (focused) KageColors.Focus else KageColors.Surface)
+                .border(
+                    width = if (focused) 2.5.dp else 1.dp,
+                    color = if (focused) Color.White else KageColors.Border,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "+$totalCount",
+                color = if (focused) KageColors.OnFocus else KageColors.Accent,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = I18n.tf("cast_more", totalCount),
+            color = if (focused) KageColors.Focus else KageColors.TextDim,
+            fontSize = 12.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
     }
 }

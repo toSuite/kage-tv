@@ -91,6 +91,14 @@ data class MediaSource(
 }
 
 @Serializable
+data class PersonRef(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("Role") val role: String = "",
+    @SerialName("Type") val type: String = ""
+)
+
+@Serializable
 data class EmbyItem(
     @SerialName("Id") val id: String = "",
     @SerialName("Name") val name: String = "",
@@ -111,6 +119,7 @@ data class EmbyItem(
     @SerialName("CollectionType") val collectionType: String = "",
     @SerialName("RecursiveItemCount") val recursiveItemCount: Int = 0,
     @SerialName("ChildCount") val childCount: Int = 0,
+    @SerialName("People") val people: List<PersonRef> = emptyList(),
     @SerialName("UserData") val userData: UserData = UserData(),
     @SerialName("MediaSources") val mediaSources: List<MediaSource> = emptyList()
 ) {

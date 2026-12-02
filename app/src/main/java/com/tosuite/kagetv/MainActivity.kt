@@ -13,6 +13,7 @@ import com.tosuite.kagetv.ui.KageTvTheme
 import com.tosuite.kagetv.ui.KageViewModel
 import com.tosuite.kagetv.ui.LibraryScreen
 import com.tosuite.kagetv.ui.LoginScreen
+import com.tosuite.kagetv.ui.PersonWorksScreen
 import com.tosuite.kagetv.ui.PlayerScreen
 import com.tosuite.kagetv.ui.Screen
 import com.tosuite.kagetv.ui.SearchScreen
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.Home -> HomeScreen(vm)
                         is Screen.Library -> LibraryScreen(vm, screen.library)
                         is Screen.Detail -> DetailScreen(vm, screen.item)
+                        is Screen.PersonWorks -> PersonWorksScreen(vm, screen.person)
                         is Screen.Search -> SearchScreen(vm)
                         is Screen.Favorites -> FavoritesScreen(vm)
                         is Screen.Settings -> SettingsScreen(vm)
