@@ -17,6 +17,7 @@ import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.filterAndSortWorks
 import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.resolveTrackSelection
+import com.tosuite.kagetv.data.upsertSearchEntry
 import com.tosuite.kagetv.ui.Screen
 import com.tosuite.kagetv.ui.buildBreadcrumbSegments
 import org.junit.Assert.assertEquals
@@ -229,5 +230,22 @@ class CoreLogicTest {
 
         // ItemCountsResponse totalVideoTitles sums MovieCount + SeriesCount
         assertEquals(965, ItemCountsResponse(movieCount = 820, seriesCount = 145, episodeCount = 4310).totalVideoTitles())
+    }
+
+    @Test
+    fun upsertSearchEntry_deduplicatesMovesToTopAndCapsAtMax() {
+        var list = upsertSearchEntry(emptyList(), "Nolan", listOf(EmbyItem(id = "1", name = "Inception")), maxEntries = 3)
+        list = upsertSearchEntry(list, "Matrix", listOf(EmbyItem(id = "2", name = "The Matrix")), maxEntries = 3)
+        list = upsertSearchEntry(list, "Ghibli", listOf(EmbyItem(id = "3", name = "Spirited Away")), maxEntries = 3)
+        assertEquals(listOf("Ghibli", "Matrix", "Nolan"), list.map { it.query })
+
+        // Re-searching "nolan" (case-insensitive) moves it to top without duplicating
+        list = upsertSearchEntry(list, "nolan", listOf(EmbyItem(id = "1", name = "Inception"), EmbyItem(id = "4", name = "Tenet")), maxEntries = 3)
+        assertEquals(listOf("nolan", "Ghibli", "Matrix"), list.map { it.query })
+        assertEquals(2, list.first().items.size)
+
+        // Adding a 4th distinct query evicts the oldest ("Matrix")
+        list = upsertSearchEntry(list, "Patlabor", listOf(EmbyItem(id = "5", name = "Patlabor")), maxEntries = 3)
+        assertEquals(listOf("Patlabor", "nolan", "Ghibli"), list.map { it.query })
     }
 }

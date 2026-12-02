@@ -20,6 +20,8 @@ import com.tosuite.kagetv.data.PersonRef
 import com.tosuite.kagetv.data.PlaybackInfoResponse
 import com.tosuite.kagetv.data.PlaybackPrefsStore
 import com.tosuite.kagetv.data.PlaybackTrackPref
+import com.tosuite.kagetv.data.SearchHistoryStore
+import com.tosuite.kagetv.data.SearchResultEntry
 import com.tosuite.kagetv.data.ServerConfig
 import com.tosuite.kagetv.data.YEAR_PRESETS
 import com.tosuite.kagetv.data.applyTrackPref
@@ -84,6 +86,7 @@ data class LocalCollectionUiState(
 class KageViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConfigStore(application)
     private val playbackPrefs = PlaybackPrefsStore(application)
+    private val searchHistory = SearchHistoryStore(application)
 
     var cfg by mutableStateOf(store.load())
         private set
@@ -119,7 +122,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     // Search & Favorites
     var searchQuery by mutableStateOf("")
-    var searchResults by mutableStateOf<List<EmbyItem>>(emptyList())
+    var searchEntries by mutableStateOf<List<SearchResultEntry>>(emptyList())
     var searchUiState by mutableStateOf(ScrollFocusState())
     var favoriteItems by mutableStateOf<List<EmbyItem>>(emptyList())
     var favoritesUiState by mutableStateOf(LocalCollectionUiState())
@@ -159,6 +162,7 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         val srv = cfg.currentServer()
         if (srv != null && srv.token.isNotBlank()) {
             client = EmbyClient(application, cfg, srv)
+            searchEntries = searchHistory.getEntries(srv.displayName())
             backStack.add(Screen.Home)
             loadHome(force = false)
         } else {
@@ -175,6 +179,9 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
             is Screen.Library -> openLibrary(screen.library)
             is Screen.Detail -> loadDetail(screen.item)
             is Screen.PersonWorks -> loadPersonWorks(screen.person)
+            is Screen.Search -> {
+                searchEntries = searchHistory.getEntries(activeServerKey())
+            }
             is Screen.Favorites -> loadFavorites(force = false)
             else -> Unit
         }
@@ -301,6 +308,8 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         activeServerTotalCount = null
         libraryItems = emptyList()
         homeUiState = HomeUiState()
+        searchQuery = ""
+        searchEntries = searchHistory.getEntries(srv.displayName())
         searchUiState = ScrollFocusState()
         favoritesUiState = LocalCollectionUiState()
         personWorksStates.clear()
@@ -456,18 +465,29 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runSearch(query: String) {
         val c = client ?: return
-        searchQuery = query
-        if (query.isBlank()) return
+        val clean = query.trim()
+        searchQuery = clean
+        if (clean.isBlank()) return
         viewModelScope.launch {
             loading = true
             errorMsg = ""
             runCatching {
-                searchResults = c.search(query, 40)
+                val results = c.search(clean, 60)
+                searchEntries = searchHistory.saveEntry(activeServerKey(), clean, results)
+                searchUiState = ScrollFocusState(
+                    focusedId = results.firstOrNull()?.let { "$clean:${it.id}" },
+                    scrollIndex = 0,
+                    scrollOffset = 0
+                )
             }.onFailure { e ->
                 errorMsg = e.message ?: "Search failed"
             }
             loading = false
         }
+    }
+
+    fun deleteSearchEntry(query: String) {
+        searchEntries = searchHistory.deleteEntry(activeServerKey(), query)
     }
 
     fun loadFavorites(force: Boolean) {
