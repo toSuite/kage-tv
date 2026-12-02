@@ -131,15 +131,18 @@ class EmbyClient(
             reqBuilder.method(method, reqBody)
 
             try {
+                var retryWithoutPrefix = false
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) return@withContext text
                     if (resp.code == 404 && p.startsWith("/emby/")) {
                         lastError = RuntimeException("HTTP ${resp.code}: $text")
-                        continue
+                        retryWithoutPrefix = true
+                    } else {
+                        throw RuntimeException("HTTP ${resp.code}: ${text.take(180)}")
                     }
-                    throw RuntimeException("HTTP ${resp.code}: ${text.take(180)}")
                 }
+                if (retryWithoutPrefix) continue
             } catch (e: Exception) {
                 lastError = e
                 if (p.startsWith("/emby/")) continue
