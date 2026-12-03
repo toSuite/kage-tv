@@ -301,10 +301,22 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         )
     }
 
+    fun exitPlayer(completed: Boolean = playbackEnded) {
+        val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val totalDur = exoPlayer.duration.takeIf { it > 0L } ?: durMs
+        vm.onPlaybackExited(
+            playedItem = args.item,
+            positionMs = curPos,
+            durationMs = totalDur,
+            completed = completed,
+            nextEpisode = nextUpItem
+        )
+    }
+
     // Unified Back handling: HUD -> Next card (while playing) -> Double-Back exit toast
     BackHandler {
         when {
-            playbackEnded -> vm.onPlaybackExited()
+            playbackEnded -> exitPlayer(completed = true)
             showHud && !isBuffering && playerError.isBlank() -> {
                 showHud = false
                 hudRowHasFocus = false
@@ -314,11 +326,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 nextUpDismissed = true
                 scope.launch { playerFocusRequester.requestFocusSafely() }
             }
-            isBuffering || playerError.isNotBlank() -> vm.onPlaybackExited()
+            isBuffering || playerError.isNotBlank() -> exitPlayer(completed = false)
             showBackExitHint -> {
                 backHintJob?.cancel()
                 showBackExitHint = false
-                vm.onPlaybackExited()
+                exitPlayer(completed = false)
             }
             else -> {
                 showBackExitHint = true
@@ -373,7 +385,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                                 return@launch
                             }
                         }
-                        vm.onPlaybackExited()
+                        exitPlayer(completed = true)
                     }
                 }
             }
@@ -700,8 +712,17 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     vm.playNextEpisode(next)
                 },
                 onExit = {
+                    val savedNext = nextUpItem
+                    val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val totalDur = exoPlayer.duration.takeIf { it > 0L } ?: durMs
                     nextUpItem = null
-                    vm.onPlaybackExited()
+                    vm.onPlaybackExited(
+                        playedItem = args.item,
+                        positionMs = curPos,
+                        durationMs = totalDur,
+                        completed = playbackEnded,
+                        nextEpisode = savedNext
+                    )
                 }
             )
         }

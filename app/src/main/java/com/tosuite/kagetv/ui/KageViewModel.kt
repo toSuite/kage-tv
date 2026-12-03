@@ -1208,8 +1208,45 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         startPlayback(next, useSelectedTracks = false)
     }
 
-    fun onPlaybackExited() {
+    fun onPlaybackExited(
+        playedItem: EmbyItem? = null,
+        positionMs: Long = 0L,
+        durationMs: Long = 0L,
+        completed: Boolean = false,
+        nextEpisode: EmbyItem? = null
+    ) {
         client?.clearCache("resume")
+        if (playedItem != null) {
+            client?.clearCache("episodes")
+            val isCompleted = completed || (durationMs > 10_000L && positionMs >= (durationMs * 0.90).toLong())
+            val newTicks = if (isCompleted) 0L else positionMs.coerceAtLeast(0L) * 10_000L
+            val newPct = if (durationMs > 0L) {
+                (positionMs.toDouble() / durationMs.toDouble() * 100.0).coerceIn(0.0, 100.0)
+            } else 0.0
+            val updatedUserData = playedItem.userData.copy(
+                playbackPositionTicks = newTicks,
+                playedPercentage = if (isCompleted) 100.0 else newPct,
+                played = playedItem.userData.played || isCompleted
+            )
+            val updatedItem = playedItem.copy(userData = updatedUserData)
+
+            if (playedItem.type == "Episode") {
+                detailEpisodes = detailEpisodes.map { if (it.id == playedItem.id) updatedItem else it }
+                if (isCompleted) {
+                    val idx = detailEpisodes.indexOfFirst { it.id == playedItem.id }
+                    val resolvedNext = nextEpisode ?: if (idx >= 0) detailEpisodes.getOrNull(idx + 1) else null
+                    if (resolvedNext != null) {
+                        selectActiveEpisode(resolvedNext)
+                    } else {
+                        detailActiveEpisode = updatedItem
+                    }
+                } else {
+                    detailActiveEpisode = updatedItem
+                }
+            } else if (detailItem?.id == playedItem.id) {
+                detailItem = detailItem?.copy(userData = updatedUserData)
+            }
+        }
         if (backStack.lastOrNull() is Screen.Player) {
             backStack.removeAt(backStack.lastIndex)
         }
