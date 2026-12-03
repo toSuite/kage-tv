@@ -3,6 +3,7 @@ package com.tosuite.kagetv.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -86,10 +87,18 @@ fun LocalMediaCollectionView(
     )
     val scope = rememberCoroutineScope()
     val filterFocusRequester = remember { FocusRequester() }
+    val orderChipRequester = remember { FocusRequester() }
+    val yearChipRequester = remember { FocusRequester() }
+    val genreChipRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemRequesters = remember(stateKey, listView) { HashMap<Int, FocusRequester>() }
     var focusRestored by remember(stateKey, listView) { mutableStateOf(false) }
     var bodyHasFocus by remember { mutableStateOf(false) }
+    var pickerOpenCol by remember(stateKey) { mutableStateOf<Int?>(null) }
+    var draftSortIdx by remember(stateKey) { mutableIntStateOf(sortIdx) }
+    var draftSortDesc by remember(stateKey) { mutableStateOf(sortDesc) }
+    var draftYearIdx by remember(stateKey) { mutableIntStateOf(yearIdx) }
+    var draftGenre by remember(stateKey) { mutableStateOf(selectedGenre) }
 
     BackHandler(enabled = bodyHasFocus) {
         scope.launch { filterFocusRequester.requestFocusSafely() }
@@ -163,6 +172,28 @@ fun LocalMediaCollectionView(
         }
     }
 
+    fun openFilterPicker(colIdx: Int) {
+        draftSortIdx = sortIdx
+        draftSortDesc = sortDesc
+        draftYearIdx = yearIdx
+        draftGenre = selectedGenre
+        pickerOpenCol = colIdx
+    }
+
+    fun closeFilterPicker(returnCol: Int) {
+        pickerOpenCol = null
+        scope.launch {
+            val req = when (returnCol) {
+                1 -> orderChipRequester
+                2 -> yearChipRequester
+                3 -> genreChipRequester
+                else -> filterFocusRequester
+            }
+            req.requestFocusSafely()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -195,40 +226,27 @@ fun LocalMediaCollectionView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TvChip(
-                    label = "${I18n.t(sortKeys[sortIdx])} $orderArrow",
+                    label = "${I18n.t(sortKeys[sortIdx])} ▾",
                     active = true,
-                    onClick = {
-                        sortIdx = (sortIdx + 1) % sortKeys.size
-                        persist(0, 0)
-                    },
+                    onClick = { openFilterPicker(0) },
                     modifier = Modifier.focusRequester(filterFocusRequester)
                 )
                 TvChip(
-                    label = orderArrow,
-                    onClick = {
-                        sortDesc = !sortDesc
-                        persist(0, 0)
-                    }
+                    label = "$orderArrow ▾",
+                    onClick = { openFilterPicker(1) },
+                    modifier = Modifier.focusRequester(orderChipRequester)
                 )
                 TvChip(
-                    label = I18n.t(yearPreset.labelKey),
+                    label = "${I18n.t(yearPreset.labelKey)} ▾",
                     active = yearIdx != 0,
-                    onClick = {
-                        yearIdx = (yearIdx + 1) % YEAR_PRESETS.size
-                        persist(0, 0)
-                    }
+                    onClick = { openFilterPicker(2) },
+                    modifier = Modifier.focusRequester(yearChipRequester)
                 )
                 TvChip(
-                    label = selectedGenre.ifBlank { I18n.t("genre_all") },
+                    label = "${selectedGenre.ifBlank { I18n.t("genre_all") }} ▾",
                     active = selectedGenre.isNotBlank(),
-                    onClick = {
-                        if (availableGenres.isNotEmpty()) {
-                            val opts = listOf("") + availableGenres
-                            val cur = opts.indexOf(selectedGenre).coerceAtLeast(0)
-                            selectedGenre = opts[(cur + 1) % opts.size]
-                            persist(0, 0)
-                        }
-                    }
+                    onClick = { openFilterPicker(3) },
+                    modifier = Modifier.focusRequester(genreChipRequester)
                 )
                 TvChip(
                     label = if (listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
@@ -344,6 +362,47 @@ fun LocalMediaCollectionView(
                 }
             }
         }
+    }
+
+    val openCol = pickerOpenCol
+    if (openCol != null) {
+        val sortOpts = sortKeys.map { I18n.t(it) }
+        val orderOpts = listOf(I18n.t("order_desc"), I18n.t("order_asc"))
+        val yearOpts = YEAR_PRESETS.map { I18n.t(it.labelKey) }
+        val genreOpts = listOf(I18n.t("genre_all")) + availableGenres
+        val draftGenreIdx = if (draftGenre.isBlank()) 0 else {
+            (availableGenres.indexOf(draftGenre) + 1).coerceAtLeast(0)
+        }
+        val cols = listOf(
+            PickerColumn(I18n.t("col_sort"), sortOpts, draftSortIdx, width = 148.dp),
+            PickerColumn(I18n.t("col_order"), orderOpts, if (draftSortDesc) 0 else 1, width = 112.dp),
+            PickerColumn(I18n.t("col_year"), yearOpts, draftYearIdx, width = 136.dp),
+            PickerColumn(I18n.t("col_genre"), genreOpts, draftGenreIdx, width = 176.dp)
+        )
+        MultiColumnPickerOverlay(
+            columns = cols,
+            initialColumn = openCol,
+            alignment = Alignment.TopEnd,
+            outerPadding = PaddingValues(top = 60.dp, end = 32.dp, start = 32.dp, bottom = 24.dp),
+            onDraftChange = { colIdx, optIdx ->
+                when (colIdx) {
+                    0 -> draftSortIdx = optIdx
+                    1 -> draftSortDesc = optIdx == 0
+                    2 -> draftYearIdx = optIdx
+                    3 -> draftGenre = if (optIdx <= 0) "" else availableGenres.getOrElse(optIdx - 1) { "" }
+                }
+            },
+            onCommit = {
+                sortIdx = draftSortIdx
+                sortDesc = draftSortDesc
+                yearIdx = draftYearIdx
+                selectedGenre = draftGenre
+                persist(0, 0)
+                closeFilterPicker(openCol)
+            },
+            onDismiss = { closeFilterPicker(openCol) }
+        )
+    }
     }
 }
 

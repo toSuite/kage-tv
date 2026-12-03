@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,8 @@ import com.tosuite.kagetv.data.AiReviewResult
 import com.tosuite.kagetv.data.EmbyItem
 import com.tosuite.kagetv.data.I18n
 import com.tosuite.kagetv.data.TICKS_PER_SECOND
+import com.tosuite.kagetv.data.defaultAudioIndex
+import com.tosuite.kagetv.data.defaultSubtitleIndex
 import com.tosuite.kagetv.data.formatAudioChipLabel
 import com.tosuite.kagetv.data.formatResumeTime
 import com.tosuite.kagetv.data.formatSourceChipLabel
@@ -94,10 +97,17 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     val scope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
     val aiReviewFocusRequester = remember { FocusRequester() }
+    val sourceChipRequester = remember { FocusRequester() }
+    val audioChipRequester = remember { FocusRequester() }
+    val subChipRequester = remember { FocusRequester() }
     val collectionFocusRequester = remember { FocusRequester() }
     val expandedFirstPersonRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     var initialPlayFocused by remember(fallbackItem.id) { mutableStateOf(false) }
+    var trackPickerOpenCol by remember(item.id) { mutableStateOf<Int?>(null) }
+    var draftSrcIdx by remember(item.id) { mutableIntStateOf(0) }
+    var draftAudioIdx by remember(item.id) { mutableIntStateOf(0) }
+    var draftSubIdx by remember(item.id) { mutableIntStateOf(0) }
     var headerFocused by remember(item.id) { mutableStateOf(false) }
     var episodesSectionFocused by remember(item.id) { mutableStateOf(false) }
     var castSectionFocused by remember(item.id) { mutableStateOf(false) }
@@ -286,11 +296,18 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
 
                         Spacer(Modifier.height(2.dp))
 
-                        // Row 1: Play + Favorite (icon-only) + Source (marquee when long)
+                        // Row 1 (Actions): Play/Resume + Favorite + AI Review
                         val playback = vm.detailPlayback
                         val activeSrc = if (playableTarget != null && playback != null && playback.mediaSources.isNotEmpty()) {
                             playback.mediaSources.getOrElse(vm.detailSourceIdx) { playback.mediaSources.first() }
                         } else null
+
+                        fun openTrackPicker(colIdx: Int) {
+                            draftSrcIdx = vm.detailSourceIdx
+                            draftAudioIdx = vm.detailAudioIdx
+                            draftSubIdx = vm.detailSubIdx
+                            trackPickerOpenCol = colIdx
+                        }
 
                         Row(
                             modifier = Modifier
@@ -343,50 +360,40 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                                     modifier = Modifier.focusRequester(aiReviewFocusRequester)
                                 )
                             }
-
-                            if (activeSrc != null && playback != null) {
-                                val srcCount = playback.mediaSources.size
-                                TvChip(
-                                    label = formatSourceChipLabel(playback.mediaSources, vm.detailSourceIdx),
-                                    marquee = true,
-                                    onClick = {
-                                        val nextIdx = (vm.detailSourceIdx + 1) % srcCount
-                                        vm.selectDetailSource(nextIdx)
-                                    },
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
                         }
 
-                        // Row 2: Audio + Subtitle (concrete selection + index/total count, marquee on overflow)
-                        if (activeSrc != null) {
-                            val audios = activeSrc.audioStreams()
-                            val subs = activeSrc.subtitleStreams()
-
+                        // Row 2 (Unified 3-Column Option Group): Source + Audio + Subtitle
+                        if (activeSrc != null && playback != null) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRestorer(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TvChip(
-                                    label = formatAudioChipLabel(activeSrc, vm.detailAudioIdx),
+                                    label = "${formatSourceChipLabel(playback.mediaSources, vm.detailSourceIdx)} ▾",
                                     marquee = true,
-                                    onClick = {
-                                        if (audios.isNotEmpty()) {
-                                            vm.selectDetailAudio((vm.detailAudioIdx + 1) % audios.size)
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    onClick = { openTrackPicker(0) },
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .focusRequester(sourceChipRequester)
                                 )
                                 TvChip(
-                                    label = formatSubtitleChipLabel(activeSrc, vm.detailSubIdx),
+                                    label = "${formatAudioChipLabel(activeSrc, vm.detailAudioIdx)} ▾",
                                     marquee = true,
-                                    onClick = {
-                                        if (subs.isNotEmpty()) {
-                                            vm.selectDetailSubtitle((vm.detailSubIdx + 1) % (subs.size + 1))
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    onClick = { openTrackPicker(1) },
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .focusRequester(audioChipRequester)
+                                )
+                                TvChip(
+                                    label = "${formatSubtitleChipLabel(activeSrc, vm.detailSubIdx)} ▾",
+                                    marquee = true,
+                                    onClick = { openTrackPicker(2) },
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .focusRequester(subChipRequester)
                                 )
                             }
                         }
@@ -560,6 +567,45 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
                 vm.closeAiReview()
                 scope.launch { aiReviewFocusRequester.requestFocusSafely() }
             }
+        )
+    }
+
+    val openTrackCol = trackPickerOpenCol
+    val sources = vm.detailPlayback?.mediaSources.orEmpty()
+    if (openTrackCol != null && sources.isNotEmpty()) {
+        fun closeTrackPicker(returnCol: Int) {
+            trackPickerOpenCol = null
+            scope.launch {
+                val req = when (returnCol) {
+                    1 -> audioChipRequester
+                    2 -> subChipRequester
+                    else -> sourceChipRequester
+                }
+                req.requestFocusSafely()
+            }
+        }
+        MultiColumnPickerOverlay(
+            columns = buildTrackPickerColumns(sources, draftSrcIdx, draftAudioIdx, draftSubIdx),
+            initialColumn = openTrackCol,
+            alignment = Alignment.Center,
+            outerPadding = PaddingValues(32.dp),
+            onDraftChange = { colIdx, optIdx ->
+                when (colIdx) {
+                    0 -> {
+                        val safeSrc = optIdx.coerceIn(0, sources.lastIndex)
+                        draftSrcIdx = safeSrc
+                        draftAudioIdx = defaultAudioIndex(sources[safeSrc])
+                        draftSubIdx = defaultSubtitleIndex(sources[safeSrc])
+                    }
+                    1 -> draftAudioIdx = optIdx
+                    2 -> draftSubIdx = optIdx
+                }
+            },
+            onCommit = {
+                vm.applyDetailTrackSelection(draftSrcIdx, draftAudioIdx, draftSubIdx)
+                closeTrackPicker(openTrackCol)
+            },
+            onDismiss = { closeTrackPicker(openTrackCol) }
         )
     }
     }

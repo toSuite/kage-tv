@@ -3,6 +3,7 @@ package com.tosuite.kagetv.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -61,10 +62,15 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     )
     val scope = rememberCoroutineScope()
     val filterFocusRequester = remember { FocusRequester() }
+    val orderChipRequester = remember { FocusRequester() }
+    val yearChipRequester = remember { FocusRequester() }
+    val genreChipRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemRequesters = remember(library.id, filter.listView) { HashMap<Int, FocusRequester>() }
     var focusRestored by remember(library.id, filter.listView) { mutableStateOf(false) }
     var bodyHasFocus by remember { mutableStateOf(false) }
+    var pickerOpenCol by remember(library.id) { mutableStateOf<Int?>(null) }
+    var draftFilter by remember(library.id) { mutableStateOf(filter) }
 
     val initialRestoreId = remember(library.id, filter.listView) {
         Snapshot.withoutReadObservation { vm.focusedItem?.id }
@@ -114,6 +120,25 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     val yearLabel = if (yearPreset != null) I18n.t(yearPreset.labelKey) else "${filter.minYear}-${filter.maxYear}"
     val genreLabel = filter.genre.ifBlank { I18n.t("genre_all") }
 
+    fun openFilterPicker(colIdx: Int) {
+        draftFilter = filter
+        pickerOpenCol = colIdx
+    }
+
+    fun closeFilterPicker(returnCol: Int) {
+        pickerOpenCol = null
+        scope.launch {
+            val req = when (returnCol) {
+                1 -> orderChipRequester
+                2 -> yearChipRequester
+                3 -> genreChipRequester
+                else -> filterFocusRequester
+            }
+            req.requestFocusSafely()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -139,21 +164,27 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TvChip(
-                    label = "$sortLabel $orderArrow",
+                    label = "$sortLabel ▾",
                     active = true,
-                    onClick = { vm.cycleSort(library) },
+                    onClick = { openFilterPicker(0) },
                     modifier = Modifier.focusRequester(filterFocusRequester)
                 )
-                TvChip(label = orderArrow, onClick = { vm.toggleSortOrder(library) })
                 TvChip(
-                    label = yearLabel,
-                    active = filter.minYear > 0 || filter.maxYear > 0,
-                    onClick = { vm.cycleYear(library) }
+                    label = "$orderArrow ▾",
+                    onClick = { openFilterPicker(1) },
+                    modifier = Modifier.focusRequester(orderChipRequester)
                 )
                 TvChip(
-                    label = genreLabel,
+                    label = "$yearLabel ▾",
+                    active = filter.minYear > 0 || filter.maxYear > 0,
+                    onClick = { openFilterPicker(2) },
+                    modifier = Modifier.focusRequester(yearChipRequester)
+                )
+                TvChip(
+                    label = "$genreLabel ▾",
                     active = filter.genre.isNotBlank(),
-                    onClick = { vm.cycleGenre(library) }
+                    onClick = { openFilterPicker(3) },
+                    modifier = Modifier.focusRequester(genreChipRequester)
                 )
                 TvChip(
                     label = if (filter.listView) "☰ ${I18n.t("view_list")}" else "⊞ ${I18n.t("view_grid")}",
@@ -268,6 +299,54 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
                 }
             }
         }
+    }
+
+    val openCol = pickerOpenCol
+    if (openCol != null) {
+        val sortOpts = remember(vm.langVersion) { LIBRARY_SORT_OPTIONS.map { I18n.t(it.labelKey) } }
+        val orderOpts = remember(vm.langVersion) { listOf(I18n.t("order_desc"), I18n.t("order_asc")) }
+        val yearOpts = remember(vm.langVersion) { YEAR_PRESETS.map { I18n.t(it.labelKey) } }
+        val genreOpts = remember(vm.libraryGenres, vm.langVersion) { listOf(I18n.t("genre_all")) + vm.libraryGenres }
+        val draftYearIdx = YEAR_PRESETS.indexOfFirst {
+            it.minYear == draftFilter.minYear && it.maxYear == draftFilter.maxYear
+        }.coerceAtLeast(0)
+        val draftGenreIdx = if (draftFilter.genre.isBlank()) 0 else {
+            (vm.libraryGenres.indexOf(draftFilter.genre) + 1).coerceAtLeast(0)
+        }
+
+        val cols = listOf(
+            PickerColumn(I18n.t("col_sort"), sortOpts, draftFilter.sortIdx, width = 148.dp),
+            PickerColumn(I18n.t("col_order"), orderOpts, if (draftFilter.sortDesc) 0 else 1, width = 112.dp),
+            PickerColumn(I18n.t("col_year"), yearOpts, draftYearIdx, width = 136.dp),
+            PickerColumn(I18n.t("col_genre"), genreOpts, draftGenreIdx, width = 176.dp)
+        )
+        MultiColumnPickerOverlay(
+            columns = cols,
+            initialColumn = openCol,
+            alignment = Alignment.TopEnd,
+            outerPadding = PaddingValues(top = 60.dp, end = 32.dp, start = 32.dp, bottom = 24.dp),
+            onDraftChange = { colIdx, optIdx ->
+                draftFilter = when (colIdx) {
+                    0 -> draftFilter.copy(sortIdx = optIdx)
+                    1 -> draftFilter.copy(sortDesc = optIdx == 0)
+                    2 -> {
+                        val yp = YEAR_PRESETS.getOrElse(optIdx) { YEAR_PRESETS.first() }
+                        draftFilter.copy(minYear = yp.minYear, maxYear = yp.maxYear)
+                    }
+                    3 -> {
+                        val g = if (optIdx <= 0) "" else vm.libraryGenres.getOrElse(optIdx - 1) { "" }
+                        draftFilter.copy(genre = g)
+                    }
+                    else -> draftFilter
+                }
+            },
+            onCommit = {
+                vm.applyLibraryFilter(library, draftFilter)
+                closeFilterPicker(openCol)
+            },
+            onDismiss = { closeFilterPicker(openCol) }
+        )
+    }
     }
 }
 

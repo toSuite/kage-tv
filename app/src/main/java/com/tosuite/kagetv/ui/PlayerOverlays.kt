@@ -58,9 +58,7 @@ internal fun BoxScope.PlayerHudOverlay(
     hudFocusRequester: FocusRequester,
     onHudFocusChanged: (Boolean) -> Unit,
     onTogglePause: () -> Unit,
-    onCycleSource: (Int) -> Unit,
-    onCycleAudio: (Int) -> Unit,
-    onCycleSubtitle: (Int) -> Unit
+    onOpenTrackPicker: (Int) -> Unit
 ) {
     val aheadSec = ((bufferedPosMs - posMs) / 1000L).coerceAtLeast(0L)
     val speedText = formatSpeed(speedBytesPerSec)
@@ -174,19 +172,10 @@ internal fun BoxScope.PlayerHudOverlay(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            fun Modifier.upDownCycle(onDelta: (Int) -> Unit): Modifier = onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.nativeKeyEvent.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
-                        onDelta(-1)
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                        onDelta(1)
-                        true
-                    }
-                    else -> false
-                }
+            val blockUpDown = Modifier.onPreviewKeyEvent { ev ->
+                ev.type == KeyEventType.KeyDown &&
+                    (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP ||
+                        ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN)
             }
 
             TvChip(
@@ -194,41 +183,34 @@ internal fun BoxScope.PlayerHudOverlay(
                 onClick = onTogglePause,
                 modifier = Modifier
                     .focusRequester(hudFocusRequester)
-                    .onPreviewKeyEvent { ev ->
-                        // Consume ↑/↓ on Pause button so they never dismiss or escape the HUD
-                        ev.type == KeyEventType.KeyDown &&
-                            (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP ||
-                                ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN)
-                    }
-            )
-
-            if (allSources.size > 1) {
-                TvChip(
-                    label = formatSourceChipLabel(allSources, pendingSourceIdx, pendingSuffix),
-                    marquee = true,
-                    onClick = { onCycleSource(1) },
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .upDownCycle(onCycleSource)
-                )
-            }
-
-            TvChip(
-                label = formatAudioChipLabel(shownSrc, pendingAudioIdx, pendingSuffix),
-                marquee = true,
-                onClick = { onCycleAudio(1) },
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .upDownCycle(onCycleAudio)
+                    .then(blockUpDown)
             )
 
             TvChip(
-                label = formatSubtitleChipLabel(shownSrc, pendingSubIdx, pendingSuffix),
+                label = "${formatSourceChipLabel(allSources, pendingSourceIdx, pendingSuffix)} ▾",
                 marquee = true,
-                onClick = { onCycleSubtitle(1) },
+                onClick = { onOpenTrackPicker(0) },
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .upDownCycle(onCycleSubtitle)
+                    .then(blockUpDown)
+            )
+
+            TvChip(
+                label = "${formatAudioChipLabel(shownSrc, pendingAudioIdx, pendingSuffix)} ▾",
+                marquee = true,
+                onClick = { onOpenTrackPicker(1) },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(blockUpDown)
+            )
+
+            TvChip(
+                label = "${formatSubtitleChipLabel(shownSrc, pendingSubIdx, pendingSuffix)} ▾",
+                marquee = true,
+                onClick = { onOpenTrackPicker(2) },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(blockUpDown)
             )
         }
 

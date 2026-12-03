@@ -742,6 +742,18 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun applyLibraryFilter(lib: EmbyItem, next: LibraryFilter) {
+        libraryFilterJob?.cancel()
+        if (next == libraryFilter) return
+        libraryFilter = next
+        libraryScrollIndex = 0
+        libraryScrollOffset = 0
+        val srvKey = cfg.currentServer()?.displayName().orEmpty()
+        cfg = cfg.withLibraryFilter(srvKey, lib.id, next)
+        store.save(cfg)
+        loadLibraryPage(lib, reset = true, force = false)
+    }
+
     fun updateLibraryFilter(lib: EmbyItem, transform: (LibraryFilter) -> LibraryFilter) {
         val next = transform(libraryFilter)
         if (next == libraryFilter) return
@@ -1013,6 +1025,20 @@ class KageViewModel(application: Application) : AndroidViewModel(application) {
         if (!detailUserOverrodeTracks && effectivePref != null && detailStickyPref == null) {
             detailStickyPref = effectivePref
         }
+    }
+
+    fun applyDetailTrackSelection(sourceIdx: Int, audioIdx: Int, subIdx: Int) {
+        val sources = detailPlayback?.mediaSources.orEmpty()
+        if (sources.isEmpty()) return
+        val safeSrc = sourceIdx.coerceIn(0, sources.lastIndex)
+        val src = sources[safeSrc]
+        val safeAudio = if (src.audioStreams().isEmpty()) 0 else audioIdx.coerceIn(0, src.audioStreams().lastIndex)
+        val safeSub = subIdx.coerceIn(0, src.subtitleStreams().size)
+        detailSourceIdx = safeSrc
+        detailAudioIdx = safeAudio
+        detailSubIdx = safeSub
+        detailUserOverrodeTracks = true
+        detailStickyPref = buildTrackPref(sources, safeSrc, safeAudio, safeSub)
     }
 
     fun selectDetailSource(nextSourceIdx: Int) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,6 +115,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
     var showHud by remember { mutableStateOf(true) }
     var hudRowHasFocus by remember { mutableStateOf(false) }
+    var trackPickerOpenCol by remember { mutableStateOf<Int?>(null) }
     var isPaused by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf("") }
@@ -237,61 +239,51 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
         exoPlayer.trackSelectionParameters = builder.build()
     }
 
-    fun scheduleCommitSwitch(targetSrcIdx: Int, targetAudioIdx: Int, targetSubIdx: Int) {
+    fun commitTrackSwitchNow(targetSrcIdx: Int, targetAudioIdx: Int, targetSubIdx: Int) {
         lastInteractionMs = System.currentTimeMillis()
-        hudHideDelayMs = 5000L
-        showHud = true
+        hudHideDelayMs = 2000L
         switchJob?.cancel()
+        isSwitchPending = false
 
-        // If user cycled back to the currently playing selection, cancel pending switch cleanly
         if (targetSrcIdx == activeSourceIdx && targetAudioIdx == activeAudioIdx && targetSubIdx == activeSubIdx) {
-            isSwitchPending = false
             return
         }
 
-        isSwitchPending = true
-        switchJob = scope.launch {
-            delay(700L) // Debounce rapid clicks until user lands on desired track/source
-            isSwitchPending = false
+        val newSrc: MediaSource = allSources.getOrElse(targetSrcIdx) { allSources.first() }
+        val resolved = resolveTrackSelection(newSrc, targetAudioIdx, targetSubIdx, useSelectedTracks = true)
+        val newAudioOrd = resolved.embeddedAudioOrdinal
+        val newSubOrd = resolved.embeddedSubOrdinal
+        val newExtSubUrl = resolved.chosenSub?.let { client.buildExternalSubtitleUrl(it) }
 
-            val newSrc: MediaSource = allSources.getOrElse(targetSrcIdx) { allSources.first() }
-            val resolved = resolveTrackSelection(newSrc, targetAudioIdx, targetSubIdx, useSelectedTracks = true)
-            val newAudioOrd = resolved.embeddedAudioOrdinal
-            val newSubOrd = resolved.embeddedSubOrdinal
-            val newExtSubUrl = resolved.chosenSub?.let { client.buildExternalSubtitleUrl(it) }
+        val needStreamReload = (targetSrcIdx != activeSourceIdx) || (newExtSubUrl != desiredExternalSubUrl)
 
-            val needStreamReload = (targetSrcIdx != activeSourceIdx) || (newExtSubUrl != desiredExternalSubUrl)
+        activeSourceIdx = targetSrcIdx
+        activeAudioIdx = targetAudioIdx
+        activeSubIdx = targetSubIdx
+        desiredEmbeddedAudioOrdinal = newAudioOrd
+        desiredEmbeddedSubOrdinal = newSubOrd
+        desiredExternalSubUrl = newExtSubUrl
 
-            activeSourceIdx = targetSrcIdx
-            activeAudioIdx = targetAudioIdx
-            activeSubIdx = targetSubIdx
-            desiredEmbeddedAudioOrdinal = newAudioOrd
-            desiredEmbeddedSubOrdinal = newSubOrd
-            desiredExternalSubUrl = newExtSubUrl
+        vm.recordPlaybackTrackSelection(args.item, allSources, targetSrcIdx, targetAudioIdx, targetSubIdx)
 
-            // Persist & keep DetailScreen state in sync
-            vm.recordPlaybackTrackSelection(args.item, allSources, targetSrcIdx, targetAudioIdx, targetSubIdx)
-
-            if (needStreamReload) {
-                val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val wasPlaying = exoPlayer.playWhenReady
-                val newUrl = client.buildStreamUrl(args.item.id, newSrc, args.playSessionId)
-                appliedTrackOverrides = false
-                playerError = ""
-                isBuffering = true
-                exoPlayer.setMediaItem(buildMediaItem(newUrl, newExtSubUrl))
-                if (newSubOrd == -2) {
-                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                        .build()
-                }
-                if (resumeMs > 0L) exoPlayer.seekTo(resumeMs)
-                exoPlayer.prepare()
-                exoPlayer.playWhenReady = wasPlaying
-            } else {
-                // Zero-reload in-place track switch for embedded audio/subtitles
-                applyInPlaceTrackOverrides(exoPlayer.currentTracks, newAudioOrd, newSubOrd, !newExtSubUrl.isNullOrBlank())
+        if (needStreamReload) {
+            val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = exoPlayer.playWhenReady
+            val newUrl = client.buildStreamUrl(args.item.id, newSrc, args.playSessionId)
+            appliedTrackOverrides = false
+            playerError = ""
+            isBuffering = true
+            exoPlayer.setMediaItem(buildMediaItem(newUrl, newExtSubUrl))
+            if (newSubOrd == -2) {
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
             }
+            if (resumeMs > 0L) exoPlayer.seekTo(resumeMs)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = wasPlaying
+        } else {
+            applyInPlaceTrackOverrides(exoPlayer.currentTracks, newAudioOrd, newSubOrd, !newExtSubUrl.isNullOrBlank())
         }
     }
 
@@ -441,7 +433,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 }
             }
             val idleMs = System.currentTimeMillis() - lastInteractionMs
-            if (showHud && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= hudHideDelayMs) {
+            if (showHud && trackPickerOpenCol == null && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= hudHideDelayMs) {
                 showHud = false
                 hudRowHasFocus = false
                 runCatching { playerFocusRequester.requestFocus() }
@@ -641,31 +633,53 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     }
                 },
                 onTogglePause = { togglePlayPause() },
-                onCycleSource = { delta ->
-                    val nextSrcIdx = Math.floorMod(pendingSourceIdx + delta, allSources.size)
-                    val nextSrc = allSources[nextSrcIdx]
-                    val nextAudioIdx = defaultAudioIndex(nextSrc)
-                    val nextSubIdx = defaultSubtitleIndex(nextSrc)
-                    pendingSourceIdx = nextSrcIdx
-                    pendingAudioIdx = nextAudioIdx
-                    pendingSubIdx = nextSubIdx
-                    scheduleCommitSwitch(nextSrcIdx, nextAudioIdx, nextSubIdx)
-                },
-                onCycleAudio = { delta ->
-                    val audios = shownSrc.audioStreams()
-                    if (audios.isNotEmpty()) {
-                        val nextAudioIdx = Math.floorMod(pendingAudioIdx + delta, audios.size)
-                        pendingAudioIdx = nextAudioIdx
-                        scheduleCommitSwitch(pendingSourceIdx, nextAudioIdx, pendingSubIdx)
+                onOpenTrackPicker = { colIdx ->
+                    pendingSourceIdx = activeSourceIdx
+                    pendingAudioIdx = activeAudioIdx
+                    pendingSubIdx = activeSubIdx
+                    showHud = true
+                    lastInteractionMs = System.currentTimeMillis()
+                    trackPickerOpenCol = colIdx
+                }
+            )
+        }
+
+        // Upward-anchored 3-column batch track picker (Source / Audio / Subtitle)
+        val openTrackCol = trackPickerOpenCol
+        if (openTrackCol != null && allSources.isNotEmpty() && !playbackEnded) {
+            MultiColumnPickerOverlay(
+                columns = buildTrackPickerColumns(allSources, pendingSourceIdx, pendingAudioIdx, pendingSubIdx),
+                initialColumn = openTrackCol,
+                alignment = androidx.compose.ui.Alignment.BottomCenter,
+                outerPadding = PaddingValues(bottom = 122.dp, start = 36.dp, end = 36.dp, top = 24.dp),
+                onDraftChange = { colIdx, optIdx ->
+                    lastInteractionMs = System.currentTimeMillis()
+                    when (colIdx) {
+                        0 -> {
+                            val safeSrc = optIdx.coerceIn(0, allSources.lastIndex)
+                            pendingSourceIdx = safeSrc
+                            pendingAudioIdx = defaultAudioIndex(allSources[safeSrc])
+                            pendingSubIdx = defaultSubtitleIndex(allSources[safeSrc])
+                        }
+                        1 -> pendingAudioIdx = optIdx
+                        2 -> pendingSubIdx = optIdx
                     }
                 },
-                onCycleSubtitle = { delta ->
-                    val subs = shownSrc.subtitleStreams()
-                    if (subs.isNotEmpty()) {
-                        val nextSubIdx = Math.floorMod(pendingSubIdx + delta, subs.size + 1)
-                        pendingSubIdx = nextSubIdx
-                        scheduleCommitSwitch(pendingSourceIdx, pendingAudioIdx, nextSubIdx)
-                    }
+                onCommit = {
+                    val s = pendingSourceIdx
+                    val a = pendingAudioIdx
+                    val sub = pendingSubIdx
+                    trackPickerOpenCol = null
+                    commitTrackSwitchNow(s, a, sub)
+                    scope.launch { hudFocusRequester.requestFocusSafely() }
+                },
+                onDismiss = {
+                    pendingSourceIdx = activeSourceIdx
+                    pendingAudioIdx = activeAudioIdx
+                    pendingSubIdx = activeSubIdx
+                    trackPickerOpenCol = null
+                    lastInteractionMs = System.currentTimeMillis()
+                    scope.launch { hudFocusRequester.requestFocusSafely() }
                 }
             )
         }
