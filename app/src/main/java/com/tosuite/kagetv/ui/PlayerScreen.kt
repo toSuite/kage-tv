@@ -168,8 +168,8 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     val exoPlayer = remember(args.streamUrl) {
         val dataSourceFactory = OkHttpDataSource.Factory(client.httpClient)
             .setUserAgent(client.userAgent)
-        // Downmix multi-channel (3..8ch) decoded PCM to 2.0 stereo so Amlogic TV boxes
-        // route through the reliable PRIMARY mixer instead of stalling on buggy PCM_DIRECT 5.1.
+        // Downmix multi-channel (3..8ch) decoded PCM to 2.0 stereo using explicit ITU-R matrices
+        // so Amlogic TV boxes route through the reliable PRIMARY mixer instead of stalling on PCM_DIRECT 5.1.
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 ctx: android.content.Context,
@@ -177,9 +177,69 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 val downmixer = ChannelMixingAudioProcessor().apply {
-                    for (inCh in 3..8) {
-                        runCatching { putChannelMixingMatrix(ChannelMixingMatrix.create(inCh, 2)) }
-                    }
+                    // 1ch & 2ch identity passthrough
+                    putChannelMixingMatrix(ChannelMixingMatrix(1, 1, floatArrayOf(1f)))
+                    putChannelMixingMatrix(ChannelMixingMatrix(2, 2, floatArrayOf(1f, 0f, 0f, 1f)))
+                    // 3ch (L, R, C) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(3, 2, floatArrayOf(0.58f, 0f, 0f, 0.58f, 0.41f, 0.41f))
+                    )
+                    // 4ch (L, R, Ls, Rs) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(4, 2, floatArrayOf(0.58f, 0f, 0f, 0.58f, 0.41f, 0f, 0f, 0.41f))
+                    )
+                    // 5ch (L, R, C, Ls, Rs) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(
+                            5, 2,
+                            floatArrayOf(0.50f, 0f, 0f, 0.50f, 0.354f, 0.354f, 0.354f, 0f, 0f, 0.354f)
+                        )
+                    )
+                    // 6ch (5.1: L, R, C, LFE, Ls, Rs) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(
+                            6, 2,
+                            floatArrayOf(
+                                0.50f, 0f,
+                                0f, 0.50f,
+                                0.354f, 0.354f,
+                                0f, 0f,
+                                0.354f, 0f,
+                                0f, 0.354f
+                            )
+                        )
+                    )
+                    // 7ch (6.1: L, R, C, LFE, Ls, Rs, Cs) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(
+                            7, 2,
+                            floatArrayOf(
+                                0.44f, 0f,
+                                0f, 0.44f,
+                                0.31f, 0.31f,
+                                0f, 0f,
+                                0.31f, 0f,
+                                0f, 0.31f,
+                                0.25f, 0.25f
+                            )
+                        )
+                    )
+                    // 8ch (7.1: L, R, C, LFE, Ls, Rs, Lrs, Rrs) -> 2ch
+                    putChannelMixingMatrix(
+                        ChannelMixingMatrix(
+                            8, 2,
+                            floatArrayOf(
+                                0.42f, 0f,
+                                0f, 0.42f,
+                                0.30f, 0.30f,
+                                0f, 0f,
+                                0.30f, 0f,
+                                0f, 0.30f,
+                                0.30f, 0f,
+                                0f, 0.30f
+                            )
+                        )
+                    )
                 }
                 return DefaultAudioSink.Builder(ctx)
                     .setEnableFloatOutput(enableFloatOutput)
