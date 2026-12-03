@@ -248,7 +248,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                     .build()
             }
         }
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
 
         // Fault-tolerant subtitle parser wrapper: skips malformed ASS/SRT/PGS cues
