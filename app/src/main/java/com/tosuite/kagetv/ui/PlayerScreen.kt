@@ -122,6 +122,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     var durMs by remember { mutableLongStateOf((args.item.runTimeTicks / 10_000L).coerceAtLeast(1L)) }
     var speedBytesPerSec by remember { mutableLongStateOf(0L) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var hudHideDelayMs by remember { mutableLongStateOf(1000L) }
 
     // Next-episode pre-end overlay (triggers <= 30s left) & double-Back exit state
     val nextUpFocusRequester = remember { FocusRequester() }
@@ -238,6 +239,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
 
     fun scheduleCommitSwitch(targetSrcIdx: Int, targetAudioIdx: Int, targetSubIdx: Int) {
         lastInteractionMs = System.currentTimeMillis()
+        hudHideDelayMs = 5000L
         showHud = true
         switchJob?.cancel()
 
@@ -358,6 +360,11 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 if (isBuffering) {
                     showHud = true
                     lastInteractionMs = System.currentTimeMillis()
+                } else if (playbackState == Player.STATE_READY && exoPlayer.playWhenReady &&
+                    !hudRowHasFocus && !isSwitchPending && pendingSeekMs == null
+                ) {
+                    hudHideDelayMs = 1000L
+                    lastInteractionMs = System.currentTimeMillis()
                 }
                 if (playbackState == Player.STATE_ENDED && !completedHandled) {
                     completedHandled = true
@@ -434,7 +441,7 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 }
             }
             val idleMs = System.currentTimeMillis() - lastInteractionMs
-            if (showHud && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= 5000L) {
+            if (showHud && !isPaused && !isBuffering && !isSwitchPending && pendingSeekMs == null && playerError.isBlank() && idleMs >= hudHideDelayMs) {
                 showHud = false
                 hudRowHasFocus = false
                 runCatching { playerFocusRequester.requestFocus() }
@@ -488,7 +495,26 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             seekStepCount = 0
             posMs = finalTarget
             exoPlayer.seekTo(finalTarget)
+            hudHideDelayMs = if (!isPaused && !hudRowHasFocus) 1500L else 5000L
             lastInteractionMs = System.currentTimeMillis()
+        }
+    }
+
+    fun hideHudImmediately() {
+        showHud = false
+        hudRowHasFocus = false
+        runCatching { playerFocusRequester.requestFocus() }
+    }
+
+    fun togglePlayPause() {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+            showHud = true
+            hudHideDelayMs = 5000L
+            lastInteractionMs = System.currentTimeMillis()
+        } else {
+            exoPlayer.play()
+            hideHudImmediately()
         }
     }
 
@@ -505,32 +531,56 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (showNextCard) return@onKeyEvent false
+                // Dedicated remote media keys work regardless of whether HUD controls have focus
+                when (ev.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        togglePlayPause()
+                        return@onKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        exoPlayer.play()
+                        hideHudImmediately()
+                        return@onKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        exoPlayer.pause()
+                        showHud = true
+                        hudHideDelayMs = 5000L
+                        lastInteractionMs = System.currentTimeMillis()
+                        return@onKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        scheduleSeekStep(1)
+                        return@onKeyEvent true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        scheduleSeekStep(-1)
+                        return@onKeyEvent true
+                    }
+                }
                 if (hudRowHasFocus) {
+                    hudHideDelayMs = 5000L
                     lastInteractionMs = System.currentTimeMillis()
                     return@onKeyEvent false
                 }
                 when (ev.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
-                    AndroidKeyEvent.KEYCODE_ENTER,
-                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                        showHud = true
-                        lastInteractionMs = System.currentTimeMillis()
+                    AndroidKeyEvent.KEYCODE_ENTER -> {
+                        togglePlayPause()
                         true
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
-                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                         scheduleSeekStep(1)
                         true
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT,
-                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
                         scheduleSeekStep(-1)
                         true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN,
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> {
                         showHud = true
+                        hudHideDelayMs = 5000L
                         lastInteractionMs = System.currentTimeMillis()
                         scope.launch {
                             delay(40L)
@@ -585,12 +635,12 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 hudFocusRequester = hudFocusRequester,
                 onHudFocusChanged = { hasFocus ->
                     hudRowHasFocus = hasFocus
-                    if (hasFocus) lastInteractionMs = System.currentTimeMillis()
+                    if (hasFocus) {
+                        hudHideDelayMs = 5000L
+                        lastInteractionMs = System.currentTimeMillis()
+                    }
                 },
-                onTogglePause = {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                    lastInteractionMs = System.currentTimeMillis()
-                },
+                onTogglePause = { togglePlayPause() },
                 onCycleSource = { delta ->
                     val nextSrcIdx = Math.floorMod(pendingSourceIdx + delta, allSources.size)
                     val nextSrc = allSources[nextSrcIdx]
