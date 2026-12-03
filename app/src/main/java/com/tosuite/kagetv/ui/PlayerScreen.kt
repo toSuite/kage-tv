@@ -57,11 +57,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
@@ -164,7 +168,26 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
     val exoPlayer = remember(args.streamUrl) {
         val dataSourceFactory = OkHttpDataSource.Factory(client.httpClient)
             .setUserAgent(client.userAgent)
-        val renderersFactory = DefaultRenderersFactory(context)
+        // Downmix multi-channel (3..8ch) decoded PCM to 2.0 stereo so Amlogic TV boxes
+        // route through the reliable PRIMARY mixer instead of stalling on buggy PCM_DIRECT 5.1.
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                ctx: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                val downmixer = ChannelMixingAudioProcessor().apply {
+                    for (inCh in 3..8) {
+                        runCatching { putChannelMixingMatrix(ChannelMixingMatrix.create(inCh, 2)) }
+                    }
+                }
+                return DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(downmixer))
+                    .build()
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
@@ -390,8 +413,8 @@ fun PlayerScreen(vm: KageViewModel, args: Screen.Player) {
                 }
             }
 
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPaused = !playing
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                isPaused = !playWhenReady
             }
 
             override fun onPlayerError(error: PlaybackException) {
