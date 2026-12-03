@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,6 +101,7 @@ fun MultiColumnPickerOverlay(
     var activeCol by remember(columns.size) {
         mutableIntStateOf(initialColumn.coerceIn(0, columns.lastIndex))
     }
+    var confirmKeyDownInside by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
     BackHandler(enabled = true) {
@@ -117,8 +119,25 @@ fun MultiColumnPickerOverlay(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { ev ->
+                val code = ev.nativeKeyEvent.keyCode
+                if (code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER) {
+                    return@onPreviewKeyEvent when (ev.type) {
+                        KeyEventType.KeyDown -> {
+                            confirmKeyDownInside = true
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (confirmKeyDownInside) {
+                                confirmKeyDownInside = false
+                                onCommit()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.nativeKeyEvent.keyCode) {
+                when (code) {
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (activeCol > 0) activeCol--
                         true
@@ -139,11 +158,6 @@ fun MultiColumnPickerOverlay(
                         if (col.options.isNotEmpty() && col.selectedIndex < col.options.lastIndex) {
                             onDraftChange(activeCol, col.selectedIndex + 1)
                         }
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
-                    AndroidKeyEvent.KEYCODE_ENTER -> {
-                        onCommit()
                         true
                     }
                     else -> false
