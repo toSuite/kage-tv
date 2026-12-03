@@ -139,10 +139,10 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+    LibraryAmbientBackground(vm = vm)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(KageColors.Bg)
             .padding(horizontal = 32.dp, vertical = 18.dp)
     ) {
         // Permanent Top Filter Bar (D-Pad ↑ reaches instant filtering)
@@ -348,6 +348,17 @@ fun LibraryScreen(vm: KageViewModel, library: EmbyItem) {
         )
     }
     }
+}
+
+@Composable
+private fun LibraryAmbientBackground(vm: KageViewModel) {
+    val client = vm.client
+    val url = vm.focusedItem?.let { item -> client?.posterUrl(item, 260) }
+    AmbientColorBackground(
+        posterUrl = url,
+        debounceMs = 240L,
+        intensity = 0.9f
+    )
 }
 
 @Composable

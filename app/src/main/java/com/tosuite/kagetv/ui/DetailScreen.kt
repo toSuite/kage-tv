@@ -194,12 +194,15 @@ fun DetailScreen(vm: KageViewModel, fallbackItem: EmbyItem) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+    AmbientColorBackground(
+        posterUrl = client.posterUrl(item, 260),
+        debounceMs = 0L,
+        intensity = 1.15f
+    )
     CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(KageColors.Bg),
+            modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 20.dp, bottom = 32.dp)
         ) {

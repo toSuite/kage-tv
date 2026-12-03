@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ fun HomeScreen(vm: KageViewModel) {
     )
     val restoreFocusRequester = remember { FocusRequester() }
     var focusRestored by remember { mutableStateOf(false) }
+    val ambientUrlState = remember { mutableStateOf<String?>(null) }
 
     val savedKeyValid = when {
         ui.lastFocusKey in listOf("server_switcher", "tab:search", "tab:favorites", "tab:settings") -> true
@@ -97,10 +99,11 @@ fun HomeScreen(vm: KageViewModel) {
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    HomeAmbientBackground(ambientUrlState = ambientUrlState)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(KageColors.Bg)
             .padding(horizontal = 36.dp, vertical = 22.dp)
     ) {
         // Top Bar: Brand + short version + Multi-server pills + Search/Favorites/Settings
@@ -110,7 +113,8 @@ fun HomeScreen(vm: KageViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRestorer(),
+                .focusRestorer()
+                .onFocusChanged { if (it.hasFocus) ambientUrlState.value = null },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -222,10 +226,12 @@ fun HomeScreen(vm: KageViewModel) {
                         ) {
                             items(vm.resumeItems, key = { it.id }) { item ->
                                 val itemKey = "resume:${item.id}"
+                                val pUrl = client.posterUrl(item, 260)
                                 PosterCard(
                                     item = item,
-                                    posterUrl = client.posterUrl(item, 260),
+                                    posterUrl = pUrl,
                                     width = 138.dp,
+                                    onFocused = { ambientUrlState.value = pUrl },
                                     onClick = {
                                         saveHomeState(itemKey)
                                         vm.navigateTo(Screen.Detail(item))
@@ -281,7 +287,12 @@ fun HomeScreen(vm: KageViewModel) {
                                             color = if (focused) KageColors.Focus else KageColors.Border,
                                             shape = shape
                                         )
-                                        .onFocusChanged { focused = it.isFocused }
+                                        .onFocusChanged {
+                                            focused = it.isFocused
+                                            if (it.isFocused) {
+                                                ambientUrlState.value = client.libraryThumbUrl(lib, 360)
+                                            }
+                                        }
                                         .clickable {
                                             saveHomeState(libKey)
                                             vm.navigateTo(Screen.Library(lib))
@@ -324,4 +335,14 @@ fun HomeScreen(vm: KageViewModel) {
             }
         }
     }
+    }
+}
+
+@Composable
+private fun HomeAmbientBackground(ambientUrlState: State<String?>) {
+    AmbientColorBackground(
+        posterUrl = ambientUrlState.value,
+        debounceMs = 220L,
+        intensity = 0.95f
+    )
 }

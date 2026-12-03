@@ -194,10 +194,14 @@ fun LocalMediaCollectionView(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+    CollectionAmbientBackground(
+        filteredItems = filteredItems,
+        focusedWorkIdState = focusedWorkIdState,
+        posterUrl = posterUrl
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(KageColors.Bg)
             .padding(horizontal = 32.dp, vertical = 18.dp)
     ) {
         // Permanent Top Filter Bar matching LibraryScreen
@@ -404,6 +408,24 @@ fun LocalMediaCollectionView(
         )
     }
     }
+}
+
+@Composable
+private fun CollectionAmbientBackground(
+    filteredItems: List<EmbyItem>,
+    focusedWorkIdState: State<String?>,
+    posterUrl: (EmbyItem) -> String
+) {
+    val focusedId = focusedWorkIdState.value
+    val url = remember(filteredItems, focusedId) {
+        val target = filteredItems.firstOrNull { it.id == focusedId } ?: filteredItems.firstOrNull()
+        target?.let { posterUrl(it) }
+    }
+    AmbientColorBackground(
+        posterUrl = url,
+        debounceMs = 240L,
+        intensity = 0.9f
+    )
 }
 
 @Composable
